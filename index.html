@@ -190,7 +190,7 @@ html.landLock body{overflow:hidden}
     </div>
     <div class="panel compact">
       <div class="row" style="justify-content:space-between;align-items:center"><h2 style="font-size:14px">اللي اتجرد في العمود</h2><span class="chip num" id="entTotals">0 سطر</span></div>
-      <div class="tablewrap" style="max-height:240px"><table><thead><tr><th>الصنف</th><th>الكمية</th><th>التشغيلة</th><th>الصلاحية</th><th></th></tr></thead><tbody id="entBody"></tbody></table></div>
+      <div class="tablewrap" style="max-height:240px"><table><thead><tr><th>الصنف</th><th>الكمية</th><th>الباركود</th><th>الصلاحية</th><th></th></tr></thead><tbody id="entBody"></tbody></table></div>
       <p class="hint" id="entHint">ابدأ عمود علشان الجرد يظهر هنا.</p>
     </div>
   </section>
@@ -769,7 +769,7 @@ function renderEntries(){
   $("entTotals").textContent=fmt(ents.length)+" سطر · "+qf(ents.reduce(function(a,e){return a+e.q},0))+" قطعة";
   body.innerHTML=ents.slice(0,50).map(function(e){
     return '<tr><td class="wrap">'+esc(e.r?prodName(e.r):("❓ "+(e.n||"")))+(pend[e.id]?' <span class="pill warn">بيترفع</span>':'')+'<div class="muted mono" style="font-size:11.5px">'+esc(e.r||e.code)+(e.by!==S.name?" · "+esc(e.by):"")+'</div></td>'+
-      '<td><input type="number" class="num" data-id="'+e.id+'" value="'+e.q+'" style="width:70px;padding:4px 6px"></td><td class="mono">'+esc(e.b||"—")+(e.src==="guess"?' <span class="pill warn">راجع</span>':e.src==="new"?' <span class="pill info">جديدة</span>':e.src==="lot"?' <span class="pill">رصيد 0</span>':"")+'</td><td class="num">'+esc(dmy(e.e))+' '+expiryTag(e.e)+'</td>'+
+      '<td><input type="number" class="num" data-id="'+e.id+'" value="'+e.q+'" style="width:70px;padding:4px 6px"></td><td class="mono" style="font-size:14px;font-weight:600">'+esc((e.r&&BARC[e.r])||e.code||"—")+'</td><td class="num">'+esc(dmy(e.e))+' '+expiryTag(e.e)+'</td>'+
       '<td><button class="btn ghost sm" data-del="'+e.id+'">مسح</button></td></tr>' }).join("");
   body.querySelectorAll("input[data-id]").forEach(function(inp){ inp.onchange=function(){ var v=parseFloat(inp.value); if(!okQty(v)){ setMsg("scanMsg","warn",QTY_MSG+" لو الصنف مش موجود امسح السطر."); render(); return } editEntry(inp.dataset.id,v,false) } });
   body.querySelectorAll("button[data-del]").forEach(function(b){ b.onclick=function(){
