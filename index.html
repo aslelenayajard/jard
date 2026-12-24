@@ -250,6 +250,29 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
   </section>
 
   <section id="tab-dash" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div id="openDash" hidden style="display:flex;flex-direction:column;gap:14px">
+      <div class="panel">
+        <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">متابعة الجرد الافتتاحي</h2><span class="muted" id="odAt"></span></div>
+        <div class="row" style="align-items:flex-end">
+          <label class="f" style="flex:0 1 190px">القيمة المتوقعة للفرع (ريال)<input type="number" id="odTarget" inputmode="numeric" min="0" step="1000"></label>
+          <label class="f" style="flex:0 1 160px">عدد الأعمدة في الفرع<input type="number" id="odCols" inputmode="numeric" min="1" max="300"></label>
+        </div>
+      </div>
+      <div class="stats" id="odStats"></div>
+      <div class="panel"><h2>محتاج انتباه</h2><div id="odAlerts"></div></div>
+      <div class="panel">
+        <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">الأعمدة</h2>
+          <select id="odColF" style="width:auto"><option value="all">الكل</option><option value="open">مفتوح</option><option value="idle">مفتوح ومتوقف +15 دقيقة</option><option value="rev">خلص ومحتاج مراجعة</option><option value="ok">خلص واتراجع</option></select></div>
+        <div class="tablewrap" style="max-height:460px"><table><thead><tr><th>عمود</th><th>الحالة</th><th>الصيدلي</th><th>سطور</th><th>قطع</th><th>القيمة</th><th>آخر نشاط</th><th>اتطبع</th><th>اتراجع</th></tr></thead><tbody id="odColBody"></tbody></table></div>
+      </div>
+      <div class="panel"><h2>سطور مشكوك فيها (راجعها قبل الطباعة)</h2>
+        <div class="tablewrap" style="max-height:380px"><table><thead><tr><th>عمود</th><th>الصنف</th><th>التشغيلة</th><th>الصلاحية</th><th>الكمية</th><th>القيمة</th><th>السبب</th><th>الصيدلي</th></tr></thead><tbody id="odSusBody"></tbody></table></div></div>
+      <div class="split">
+        <div class="panel"><h2>الصيادلة</h2><div class="tablewrap"><table><thead><tr><th>الصيدلي</th><th>أعمدة</th><th>سطور</th><th>قطع</th><th>القيمة</th><th>سطر/ساعة</th></tr></thead><tbody id="odPhBody"></tbody></table></div></div>
+        <div class="panel"><h2>أكواد مش معروفة</h2><div class="tablewrap" style="max-height:300px"><table><thead><tr><th>الكود</th><th>الاسم</th><th>الكمية</th><th>عمود</th></tr></thead><tbody id="odUnkBody"></tbody></table></div></div>
+      </div>
+    </div>
+    <div id="varDash" style="display:flex;flex-direction:column;gap:14px">
     <div class="stats" id="stats"></div>
     <div class="panel">
       <div class="row" style="justify-content:space-between;align-items:center"><h2>الفروق</h2><select id="varFilter" style="width:auto"><option value="all">الكل</option><option value="neg">عجز</option><option value="pos">زيادة</option><option value="new">مش في رصيد الفرع</option><option value="recount">محتاج إعادة جرد</option><option value="unc">ما اتجردش</option></select></div>
@@ -259,6 +282,7 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
     <div class="split">
       <div class="panel"><h2>أداء الصيادلة</h2><div class="tablewrap"><table><thead><tr><th rowspan="2">الصيدلي</th><th rowspan="2">أعمدة</th><th colspan="3">الأصناف</th><th colspan="3">القيمة (ريال)</th></tr><tr><th>عدد</th><th>% من الصيدلية</th><th>% من المجرود</th><th>قيمة</th><th>% من الصيدلية</th><th>% من المجرود</th></tr></thead><tbody id="pharmBody"></tbody></table></div><p class="hint">«من الصيدلية» = من إجمالي رصيد الفرع. «من المجرود» = من إجمالي اللي اتجرد لحد دلوقتي. الصنف اللي اتجرد عند صيدليين بيتحسب للاتنين.</p></div>
       <div class="panel"><h2>صلاحية منتهية أو قريبة (أقل من 3 شهور)</h2><div class="tablewrap" style="max-height:300px"><table><thead><tr><th>الصنف</th><th>التشغيلة</th><th>الصلاحية</th><th>الكمية</th><th>عمود</th></tr></thead><tbody id="expBody"></tbody></table></div></div>
+    </div>
     </div>
   </section>
 
@@ -413,7 +437,7 @@ async function doLogin(ses){
     var tok={branch:br,pin:pin};
     var r=await call("login",tok);
     var m=await loadMaster(r.masterVer);
-    S.tok=tok; S.name=nm; S.branch=r.branch; S.isAdmin=r.isAdmin; S.settings=r.settings;
+    S.tok=tok; S.name=nm; S.branch=r.branch; S.syncRow=0; S.syncChg=0; S.isAdmin=r.isAdmin; S.settings=r.settings;
     lsSet("inv.name",nm); lsSet("inv.branch",br); saveSession();
     buildData(r.stock,m);
     try{ S.queue=JSON.parse(lsGet("inv.queue."+br)||"[]") }catch(e){ S.queue=[] }
@@ -429,12 +453,20 @@ async function doLogin(ses){
   }catch(e){ setMsg("loginMsg","bad",errText(e)); if(ses&&/غلط|مش موجود/.test(errText(e))) clearSession() }
   $("btnLogin").disabled=false;
 }
+/* company codes are big (20k+ items): keep them in IndexedDB (hundreds of MB allowed) instead of localStorage (~5 MB) */
+var IDB={ p:null,
+  db:function(){ if(this.p) return this.p; this.p=new Promise(function(ok,no){ try{ var q=indexedDB.open("jard",1); q.onupgradeneeded=function(){ q.result.createObjectStore("kv") }; q.onsuccess=function(){ ok(q.result) }; q.onerror=function(){ no(q.error) } }catch(e){ no(e) } }); return this.p },
+  get:function(k){ return this.db().then(function(d){ return new Promise(function(ok){ var r=d.transaction("kv").objectStore("kv").get(k); r.onsuccess=function(){ ok(r.result) }; r.onerror=function(){ ok(null) } }) }).catch(function(){ return null }) },
+  set:function(k,v){ return this.db().then(function(d){ return new Promise(function(ok){ var tx=d.transaction("kv","readwrite"); tx.objectStore("kv").put(v,k); tx.oncomplete=function(){ ok(true) }; tx.onerror=function(){ ok(false) } }) }).catch(function(){ return false }) },
+  del:function(k){ return this.set(k,null) } };
 async function loadMaster(ver){
   // cache company codes + batches on the device until the admin uploads a new version
-  var c=lsGet("inv.master"), day=new Date().toISOString().slice(0,10); ver=String(ver||""); if(!ver&&S.masterVer) ver=S.masterVer;
-  if(c){ try{ var o=JSON.parse(c); if(o.day===day&&o.ver===ver&&o.m&&o.m.lots) return o.m }catch(e){} }
+  var day=new Date().toISOString().slice(0,10); ver=String(ver||""); if(!ver&&S.masterVer) ver=S.masterVer;
+  var o=await IDB.get("master"); if(o&&o.day===day&&o.ver===ver&&o.m&&o.m.lots) return o.m;
+  var c=lsGet("inv.master"); if(c){ try{ o=JSON.parse(c); if(o.day===day&&o.ver===ver&&o.m&&o.m.lots) return o.m }catch(e){} }
   var m=await call("getMaster"); S.masterVer=ver;
-  try{ localStorage.removeItem("inv.master"); localStorage.setItem("inv.master",JSON.stringify({day:day,ver:ver,m:m})) }catch(e){}
+  var saved=await IDB.set("master",{day:day,ver:ver,m:m});
+  try{ localStorage.removeItem("inv.master"); if(!saved) localStorage.setItem("inv.master",JSON.stringify({day:day,ver:ver,m:m})) }catch(e){}
   return m;
 }
 function buildData(stock,m){
@@ -458,7 +490,17 @@ function prodPrice(ref){ return (STOCK[ref]&&STOCK[ref].price)||(PROD[ref]&&PROD
 function saveQueue(){ lsSet("inv.queue."+S.tok.branch, JSON.stringify(S.queue)) }
 async function syncNow(){
   try{
-    var r=await call("sync",S.tok); S.server=r.entries; S.cols=r.cols; S.branch.status=r.status;
+    var r=await call("sync",S.tok,{row:S.syncRow||0,chg:S.syncChg||0}); S.cols=r.cols; S.branch.status=r.status;
+    if(r.rows){ /* incremental: only new lines + edits/deletes since the last sync */
+      var mk=function(a){ return {t:a[0],col:a[1],by:a[2],r:a[3]||null,n:a[4]||(a[3]?prodName(a[3]):""),b:a[5],e:a[6],q:a[7],src:a[8],code:a[9],id:a[10]} };
+      if(!r.inc) S.server=r.rows.map(mk);
+      else { var idx={}; S.server.forEach(function(e,i){ idx[e.id]=i });
+        r.rows.forEach(function(a){ if(idx[a[10]]==null){ idx[a[10]]=S.server.length; S.server.push(mk(a)) } });
+        var gone={}; r.chg.forEach(function(c){ var i=idx[c[1]]; if(i==null) return; var e=S.server[i];
+          if(c[0]==="d") gone[c[1]]=1; else { e.r=c[2]||null; e.n=c[3]||(c[2]?prodName(c[2]):e.n); e.b=c[4]; e.e=c[5]; e.q=c[6]; if(c[7]) e.src=c[7]; delete gone[c[1]] } });
+        if(Object.keys(gone).length) S.server=S.server.filter(function(e){ return !gone[e.id] }) }
+      S.syncRow=r.row; S.syncChg=r.chgRow }
+    else S.server=r.entries;
     var have={}; S.server.forEach(function(e){ have[e.id]=1 }); S.queue=S.queue.filter(function(e){ return !have[e.id] }); saveQueue();
     $("chipSync").className="chip accent"; $("chipSync").textContent = S.queue.length ? "متصل · "+S.queue.length+" لسه بيترفع" : "متصل";
     $("banner").innerHTML = r.status==="مقفول" ? '<div class="msg warn">جرد الفرع مقفول. مش هينفع تضيف أو تعدّل.</div>' : ($("banner").innerHTML.indexOf("مقفول")>=0?"":$("banner").innerHTML);
@@ -1084,7 +1126,7 @@ $("btnUpMaster").onclick=async function(){
     if(cols[0]<0||cols[2]<0){ setMsg("upMMsg","bad","الملف لازم يكون فيه Internal Reference و Name."); return }
     var rows=a.slice(1).map(function(r){ return cols.map(function(c,i){ return c<0?"":(i===7?(Number(r[c])||0):cellStr(r[c])) }) }).filter(function(r){ return r.join("")!=="" });
     var n=await call("adminUploadMaster",$("inPin").value.trim(),rows);
-    try{ localStorage.removeItem("inv.master") }catch(e){}
+    try{ localStorage.removeItem("inv.master") }catch(e){} IDB.del("master");
     setMsg("upMMsg","good","اترفعت أكواد الشركة: "+n+" سطر.");
   }catch(e){ setMsg("upMMsg","bad","الرفع ما نجحش: "+errText(e)) }
 };
@@ -1458,6 +1500,61 @@ saveCurrent=function(){
   addEntry({r:pr.ref,q:q,b:b,e:e,src:src,code:pr.p.raw||""}) };
 SRC_AR.open="جرد افتتاحي";
 new MutationObserver(openBanner).observe($("countPanel"),{attributes:true,attributeFilter:["hidden"]});
+/* ---------- لوحة متابعة الجرد الافتتاحي (للمدير) ---------- */
+var OD={ target:+(lsGet("inv.odTarget")||1450000), cols:+(lsGet("inv.odCols")||200) };
+function agoTxt(ms){ if(!ms) return "—"; var m=Math.round((Date.now()-ms)/60000); return m<1?"دلوقتي":m<60?m+" د":Math.floor(m/60)+" س "+(m%60)+" د" }
+function renderOpenDash(){
+  var E=allEntries(), now=Date.now(), val=0, qty=0, refs={}, cols={}, ph={}, unk=[], noexp={n:0,v:0}, exp={n:0}, sus=[], dupKey={};
+  E.forEach(function(e){ var p=e.r?prodPrice(e.r):0, v=(Number(e.q)||0)*p; val+=v; qty+=Number(e.q)||0; if(e.r) refs[e.r]=1;
+    var c=cols[e.col]||(cols[e.col]={n:0,q:0,v:0,last:0,by:{}}); c.n++; c.q+=Number(e.q)||0; c.v+=v; if(e.t>c.last) c.last=e.t; c.by[e.by]=1;
+    var h=ph[e.by]||(ph[e.by]={cols:{},n:0,q:0,v:0,t0:e.t,t1:e.t}); h.cols[e.col]=1; h.n++; h.q+=Number(e.q)||0; h.v+=v; if(e.t<h.t0) h.t0=e.t; if(e.t>h.t1) h.t1=e.t;
+    if(!e.r){ unk.push(e); return }
+    if(e.e===OPEN.NOEXP){ noexp.n++; noexp.v+=v } else if(expiryTag(e.e)) exp.n++;
+    var why=[]; if(e.q>=50) why.push("كمية كبيرة"); if(v>=3000) why.push("قيمة كبيرة"); if(!p) why.push("من غير سعر");
+    var k=e.col+"|"+e.r+"|"+String(e.b||"").toUpperCase(); if(dupKey[k]){ why.push("اتكرر في نفس العمود"); if(dupKey[k]!==true){ sus.push({e:dupKey[k],v:dupKey[k].q*p,why:"اتكرر في نفس العمود"}); dupKey[k]=true } } else dupKey[k]=e;
+    if(why.length) sus.push({e:e,v:v,why:why.join(" · ")}) });
+  var C=Object.keys(S.cols).map(Number).concat(Object.keys(cols).map(Number)).filter(function(x,i,a){return x&&a.indexOf(x)===i}).sort(function(a,b){return a-b});
+  var nDone=0,nOpen=0,nPrint=0,nRev=0,idle=[],needRev=[], doneTimes=[];
+  var rows=C.map(function(n){ var c=S.cols[n]||{}, x=cols[n]||{n:0,q:0,v:0,last:0}, last=Math.max(x.last||0,c.startedAt||0), st=c.status||(x.n?"شغال":""), f=c.flags||["","",""];
+    if(st==="خلص"){ nDone++; if(c.doneAt) doneTimes.push(c.doneAt); if(f[0]) nPrint++; if(f[1]) nRev++; else needRev.push(n) } else if(st==="شغال"){ nOpen++; if(now-last>15*60000) idle.push(n) }
+    return {n:n,st:st,holder:c.holder||Object.keys(x.by||{}).join("، "),lines:x.n,q:x.q,v:x.v,last:last,pr:f[0],rv:f[1],idle:st==="شغال"&&now-last>15*60000} });
+  /* السرعة والوقت المتوقع: من الأعمدة اللي خلصت آخر ساعتين */
+  var t2=now-2*3600e3, recent=doneTimes.filter(function(t){return t>=t2}).length, rate=recent/2, rateTxt="آخر ساعتين", left=Math.max(0,OD.cols-nDone), lastHour=E.filter(function(e){return e.t>=now-3600e3}).length;
+  if(!rate&&doneTimes.length){ var first=Math.min.apply(null,E.map(function(e){return e.t}).concat([now])), hrs=Math.max(0.5,(now-first)/3600e3); rate=nDone/hrs; rateTxt="من أول الجرد" }
+  var eta=rate>0?left/rate:null;
+  function st(l,v,x){ return '<div class="stat"><div class="l">'+l+'</div><div class="v num">'+v+'</div>'+(x||"")+'</div>' }
+  var pV=OD.target?Math.min(1,val/OD.target):0, pC=OD.cols?Math.min(1,nDone/OD.cols):0;
+  $("odStats").innerHTML=st("القيمة المجرودة (بسعر البيع)",fmt(val),'<div class="bar"><i style="width:'+(pV*100).toFixed(1)+'%"></i></div><div class="l num">'+(pV*100).toFixed(1)+'% من '+fmt(OD.target)+'</div>')
+    +st("الأعمدة اللي خلصت",nDone+" / "+OD.cols,'<div class="bar"><i style="width:'+(pC*100).toFixed(1)+'%"></i></div><div class="l">'+nOpen+' مفتوح · '+nPrint+' اتطبع · '+nRev+' اتراجع</div>')
+    +st("السطور",fmt(E.length),'<div class="l num">'+fmt(qty)+' قطعة · '+fmt(Object.keys(refs).length)+' صنف</div>')
+    +st("السرعة",fmt(lastHour)+" سطر/ساعة",'<div class="l">'+(rate?rate.toFixed(1)+" عمود/ساعة ("+rateTxt+")":"لسه مفيش أعمدة خلصت")+'</div>')
+    +st("الوقت المتوقع للخلصان",eta==null?"—":(eta<1?Math.round(eta*60)+" دقيقة":eta.toFixed(1)+" ساعة"),'<div class="l">'+left+' عمود فاضل'+(eta!=null?' · حوالي الساعة '+new Date(now+eta*3600e3).toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"}):'')+'</div>')
+    +st("من غير صلاحية",fmt(noexp.n)+" سطر",'<div class="l num">'+fmt(noexp.v)+' ريال · '+exp.n+' سطر منتهي أو قريب</div>');
+  var al=[];
+  if(idle.length) al.push('<div class="msg warn"><b>'+idle.length+' عمود مفتوح من غير نشاط من أكتر من 15 دقيقة:</b> '+idle.join("، ")+'</div>');
+  if(needRev.length) al.push('<div class="msg warn"><b>'+needRev.length+' عمود خلص ولسه ما اتراجعش:</b> '+needRev.slice(0,60).join("، ")+(needRev.length>60?" …":"")+'</div>');
+  if(sus.length) al.push('<div class="msg warn"><b>'+sus.length+' سطر مشكوك فيه</b> — الجدول تحت.</div>');
+  if(unk.length) al.push('<div class="msg info"><b>'+unk.length+' سطر بكود مش معروف</b> — محتاجين يتربطوا بصنف قبل فواتير Juleb.</div>');
+  if(S.queue.length) al.push('<div class="msg info">'+S.queue.length+' سطر على الجهاز ده لسه بيترفع.</div>');
+  $("odAlerts").innerHTML=al.join("")||'<div class="msg good">كله تمام ✓</div>';
+  var f=$("odColF").value, R=rows.filter(function(r){ return f==="open"?r.st==="شغال":f==="idle"?r.idle:f==="rev"?r.st==="خلص"&&!r.rv:f==="ok"?r.st==="خلص"&&r.rv:true });
+  $("odColBody").innerHTML=R.map(function(r){ var cls=r.idle?' style="background:var(--warn-bg,#fbefd9)"':(r.st==="خلص"&&!r.rv?' style="background:#fff7e0"':'');
+    return '<tr'+cls+'><td class="num"><b>'+r.n+'</b></td><td>'+(r.st==="خلص"?'<span class="pill good">خلص</span>':r.st==="شغال"?'<span class="pill info">شغال</span>':'—')+'</td><td class="wrap">'+esc(r.holder)+'</td><td class="num">'+fmt(r.lines)+'</td><td class="num">'+qf(r.q)+'</td><td class="num">'+fmt(r.v)+'</td><td class="num">'+(r.st==="خلص"?"—":agoTxt(r.last))+'</td><td>'+(r.pr?"✓":"")+'</td><td>'+(r.rv?"✓":"")+'</td></tr>' }).join("")||'<tr><td colspan="9" class="muted">مفيش أعمدة.</td></tr>';
+  sus.sort(function(a,b){return b.v-a.v});
+  $("odSusBody").innerHTML=sus.slice(0,300).map(function(s){ var e=s.e; return '<tr><td class="num">'+e.col+'</td><td class="wrap">'+esc(prodName(e.r))+'</td><td class="mono">'+esc(e.b)+'</td><td class="num">'+esc(dmy(e.e))+'</td><td class="num"><b>'+qf(e.q)+'</b></td><td class="num">'+fmt(s.v)+'</td><td>'+esc(s.why)+'</td><td>'+esc(e.by)+'</td></tr>' }).join("")||'<tr><td colspan="8" class="muted">مفيش ✓</td></tr>';
+  $("odPhBody").innerHTML=Object.keys(ph).map(function(k){ var h=ph[k], hrs=Math.max(0.25,(h.t1-h.t0)/3600e3); return {k:k,h:h,r:h.n/hrs} }).sort(function(a,b){return b.h.v-a.h.v}).map(function(x){ return '<tr><td>'+esc(x.k)+'</td><td class="num">'+Object.keys(x.h.cols).length+'</td><td class="num">'+fmt(x.h.n)+'</td><td class="num">'+qf(x.h.q)+'</td><td class="num">'+fmt(x.h.v)+'</td><td class="num">'+Math.round(x.r)+'</td></tr>' }).join("")||'<tr><td colspan="6" class="muted">—</td></tr>';
+  $("odUnkBody").innerHTML=unk.slice(0,200).map(function(e){ return '<tr><td class="mono">'+esc(e.code)+'</td><td class="wrap">'+esc(e.n)+'</td><td class="num">'+qf(e.q)+'</td><td class="num">'+e.col+'</td></tr>' }).join("")||'<tr><td colspan="4" class="muted">مفيش ✓</td></tr>';
+  $("odAt").textContent="آخر تحديث: "+new Date().toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"});
+}
+$("odTarget").value=OD.target; $("odCols").value=OD.cols;
+$("odTarget").onchange=function(){ OD.target=+this.value||0; lsSet("inv.odTarget",String(OD.target)); renderOpenDash() };
+$("odCols").onchange=function(){ OD.cols=Math.max(1,+this.value||1); lsSet("inv.odCols",String(OD.cols)); renderOpenDash() };
+$("odColF").onchange=renderOpenDash;
+var _renderDash0=renderDash;
+renderDash=function(){ var o=isOpening(); $("openDash").hidden=!o; $("varDash").hidden=o; if(o) renderOpenDash(); else _renderDash0() };
+/* in an opening count the dashboard is for the manager only */
+var _render0=render;
+render=function(){ var b=document.querySelector('nav.tabs button[data-tab="dash"]'); if(b) b.hidden=isOpening()&&!S.isAdmin; _render0() };
 })();
 </script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});</script>
