@@ -171,6 +171,7 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
         <div class="paused" id="camPause" hidden>اكتب الكمية واحفظ — الكاميرا هترجع تقرا بعدها</div>
         <div class="cbar"><span id="camStat">وجّه الكاميرا على الباركود…</span><button type="button" id="camTorch" hidden title="فلاش">🔦</button><button type="button" id="camPop" class="on" hidden title="افتح الكاميرا في صفحة لوحدها">↗ صفحة الكاميرا</button><button type="button" id="camPhoto" title="صوّر الباركود بدل البث المباشر">📸</button><button type="button" id="camClose" title="قفل الكاميرا">✕</button></div>
       </div>
+      <div class="row" style="margin-top:6px"><button type="button" class="btn ghost sm" id="btnLastItem" hidden>↺ آخر صنف</button></div>
       <div id="scanMsg"></div>
       <div id="sugg" class="sugg" hidden></div>
       <pre id="dbg" hidden style="font-size:11px;background:var(--sunk);padding:8px;border-radius:8px;white-space:pre-wrap;direction:ltr;text-align:left;max-height:260px;overflow:auto"></pre>
@@ -743,8 +744,9 @@ function showUnknown(p){
 
 /* ---------- my column entries ---------- */
 function renderEntries(){
-  var body=$("entBody"); if(!S.col){ body.innerHTML=""; $("entHint").hidden=false; $("entTotals").textContent="0 سطر"; return }
+  var body=$("entBody"); if(!S.col){ body.innerHTML=""; $("entHint").hidden=false; $("entTotals").textContent="0 سطر"; lastItemUi(null); return }
   var ents=colEntries(S.col).slice().sort(function(a,b){return b.t-a.t||(a.id<b.id?1:-1)}), pend={}; S.queue.forEach(function(e){pend[e.id]=1});
+  lastItemUi(ents.filter(function(e){return e.r&&PROD[e.r]||e.r&&STOCK[e.r]})[0]||null);
   $("entHint").hidden=ents.length>0; $("entHint").textContent="لسه مفيش حاجة اتجردت في العمود ده.";
   $("entTotals").textContent=fmt(ents.length)+" سطر · "+qf(ents.reduce(function(a,e){return a+e.q},0))+" قطعة";
   body.innerHTML=ents.slice(0,50).map(function(e){
@@ -1200,11 +1202,12 @@ function camGot(txt){
   camBeep(); $("camBox").classList.add("hit"); setTimeout(function(){ $("camBox").classList.remove("hit") },250);
   onScan(txt);
   /* بعد كل قراية الكاميرا بتقفل (إلا في العدّ السريع) — والصيدلي يدوس 📷 تاني للصنف اللي بعده */
-  if(!$("fastMode").checked){ camStop(); var pc=$("prodCard"); if(pc&&!pc.hidden) pc.scrollIntoView({block:"center",behavior:"smooth"}); else window.scrollTo({top:0,behavior:"smooth"}) }
+  /* الكاميرا بتفضل شغالة: أي سكان جديد بيفتح الصنف الجديد مكان القديم (اللي ما اتحفظش بيتلغي) */
+  CAM.cool=Date.now()+1200; if(!$("fastMode").checked){ var pc=$("prodCard"); if(pc&&!pc.hidden) pc.scrollIntoView({block:"nearest",behavior:"smooth"}) }
   if(S.product&&$("inExp")) $("inExp").focus(); else if(S.product&&$("inQty")) $("inQty").focus(); else scanEl.blur();
   var n=S.product?prodName(S.product.ref):""; camStat(n?"اتقرى: "+n:"اتقرى ✓") }
 async function camLoop(){
-  if(!CAM.on) return; var v=$("camVid"), wait=camWaiting(); $("camPause").hidden=!wait;
+  if(!CAM.on) return; var v=$("camVid"), wait=false; $("camPause").hidden=true;
   if(!wait&&!CAM.busy&&v.readyState>=2&&Date.now()>CAM.cool){ CAM.busy=true;
     try{ CAM.k=(CAM.k||0)+1; var t=await camDecode(v,v.videoWidth,v.videoHeight,CAM.k%2===1); if(t&&CAM.on) camGot(t) }catch(e){} CAM.busy=false }
   CAM.timer=setTimeout(camLoop,CAM.det?120:200) }
@@ -1511,8 +1514,14 @@ openProduct=function(p){
   if(!fromCode){ var ie=$("inExp");
     var show=function(){ var x=openExp(ie.value); $("expShow").textContent=x.bad?"⚠ الصلاحية مش مفهومة — اكتب الشهر والسنة (0927 أو 2709)":x.none?"من غير صلاحية ← "+dmy(OPEN.NOEXP):"← "+dmy(x.e); $("expWarn").innerHTML=x.e&&expiryTag(x.e)?'<div class="msg warn">'+expiryTag(x.e)+' الصلاحية '+esc(dmy(x.e))+'</div>':"" };
     ie.addEventListener("input",show); show();
+    /* أول ما تكتب 4 أرقام صح للصلاحية ينقل على الكمية لوحده */
+    ie.addEventListener("input",function(){ var v=ie.value.replace(/\s/g,""); if(/^\d{4}$/.test(v)&&!openExp(v).bad){ var x=openExp(v); if(x.e){ ie.value=dmy(x.e); show() } $("inQty").focus() } });
     var fmtE=function(){ var x=openExp(ie.value); if(x.e&&!x.bad){ ie.value=dmy(x.e); show() } };
     ie.addEventListener("blur",fmtE);
+    /* مادام اتكتب أي رقم في الصلاحية، ممنوع تروح للكمية إلا لما التاريخ يبقى مظبوط */
+    var expBad=function(){ return ie.value.trim()!==""&&openExp(ie.value).bad };
+    $("inQty").addEventListener("focus",function(){ if(expBad()){ setMsg("scanMsg","warn","الصلاحية مش مظبوطة — اكتب الشهر والسنة (مثلاً 0927 أو 2709) أو امسحها لو مش مكتوبة."); ie.focus(); if(ie.select) ie.select() } });
+    $("btnAdd").addEventListener("pointerdown",function(ev){ if(expBad()){ ev.preventDefault(); ie.focus() } });
     ie.addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); if(openExp(ie.value).bad) return; fmtE(); $("inQty").focus() } });
     if($("expSame")) $("expSame").onclick=function(){ ie.value=dmy(OPEN.last); show(); $("inQty").focus() };
     $("expPin").onchange=function(){ OPEN.pin=this.checked };
@@ -1686,6 +1695,13 @@ $("btnInv").onclick=function(){
 var _renderOpenDash1=renderOpenDash;
 renderOpenDash=function(){ _renderOpenDash1(); var n=0,refs={}; allEntries().forEach(function(e){ if(e.r&&PROD[e.r]&&PROD[e.r].juleb===false){ n++; refs[e.r]=1 } });
   if(n) $("odAlerts").insertAdjacentHTML("beforeend",'<div class="msg warn"><b>'+n+' سطر ('+Object.keys(refs).length+' صنف) مش متكودين في Juleb</b> — لازم يتكودوا قبل فواتير الرصيد الافتتاحي.</div>') };
+
+/* ---------- زر «آخر صنف»: يفتح آخر صنف اتجرد في العمود عشان كمية/صلاحية تانية ---------- */
+var LAST_REF=null;
+function lastItemUi(e){ var b=$("btnLastItem"); if(!b) return; LAST_REF=e?e.r:null; b.hidden=!e; if(e){ var n=prodName(e.r); b.textContent="↺ آخر صنف: "+(n.length>45?n.slice(0,45)+"…":n) } }
+$("btnLastItem").onclick=function(){ if(!LAST_REF||!S.col) return; $("sugg").hidden=true; scanEl.value=""; if(CAM.on) CAM.cool=Date.now()+1500;
+  openProduct({ref:LAST_REF,found:true,how:"ref",raw:""}); var pc=$("prodCard"); if(pc&&!pc.hidden) pc.scrollIntoView({block:"nearest",behavior:"smooth"});
+  setTimeout(function(){ var x=$("inExp")||$("inQty"); if(x){ x.focus(); if(x.select) x.select() } },60) };
 })();
 </script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});</script>
