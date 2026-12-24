@@ -108,6 +108,10 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
 #rotWarn .ic{font-size:64px;line-height:1;animation:rotBack 1.6s ease-in-out infinite}
 @keyframes rotBack{0%,30%{transform:rotate(90deg)}70%,100%{transform:rotate(0deg)}}
 html.landLock #rotWarn{display:flex}
+html.devScanner #camBtn,html.devScanner #camBox{display:none!important}
+html,body{max-width:100%;overflow-x:hidden}
+#btnLastItem{display:block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+@media (pointer:coarse){input,select,textarea{font-size:16px}}
 html.landLock body{overflow:hidden}
 </style>
 </head>
@@ -133,6 +137,7 @@ html.landLock body{overflow:hidden}
     <label class="f">الفرع<select id="inBranch"><option value="">بيحمّل الفروع…</option></select></label>
     <label class="f">الرقم السري للفرع<input type="password" id="inPin" inputmode="numeric" autocomplete="off"></label>
     <label class="f">اسمك (ثنائي)<input type="text" id="inName" placeholder="مثال: أحمد علي" autocomplete="off"></label>
+    <label class="f">نوع الجهاز<select id="inDev"><option value="">اختار…</option><option value="scanner">جهاز جرد (قارئ باركود) — سكان بس</option><option value="phone">موبايل (أندرويد أو أيفون) — سكان + كاميرا</option></select></label>
     <button class="btn" id="btnLogin">دخول</button>
     <div id="loginMsg"></div>
     <p class="hint">المدير يدخل بالرقم السري بتاعه على أي فرع، وبيظهرله تبويب «الإدارة».</p>
@@ -431,6 +436,12 @@ var DEVICE=lsGet("inv.device"); if(!DEVICE){ DEVICE="d"+Math.random().toString(3
 var S={ tok:null, name:"", branch:null, isAdmin:false, settings:{thQty:5,thVal:200}, col:null, server:[], cols:{}, queue:[], product:null, hb:null };
 var LOTS={}, STOCK={}, PROD={}, CODES={}, SEARCH=[], STOCK_REFS=[], TOTAL_SYS_VALUE=0, TOTAL_SYS_ITEMS=0;
 $("inName").value=lsGet("inv.name")||"";
+$("inDev").value=lsGet("inv.dev")||"";
+/* جهاز الجرد (القارئ): من غير كاميرا خالص، والمؤشر يفضل في مربع السكان */
+function isScanner(){ return lsGet("inv.dev")==="scanner" }
+function applyDev(){ document.documentElement.classList.toggle("devScanner",isScanner()); if(isScanner()) lsSet("inv.camAuto","0") }
+applyDev();
+$("inDev").addEventListener("change",function(){ var s=null; try{ s=JSON.parse(lsGet("inv.session")||"null") }catch(e){} if(this.value&&s&&s.branch&&!$("loginView").hidden){ lsSet("inv.dev",this.value); doLogin(s) } });
 $("fastMode").checked=lsGet("inv.fast")==="1";
 $("fastMode").onchange=function(){ lsSet("inv.fast",this.checked?"1":"0"); $("inScan").focus() };
 
@@ -463,13 +474,14 @@ async function doLogin(ses){
   var br=$("inBranch").value, pin=$("inPin").value.trim(), nm=$("inName").value.trim().replace(/\s+/g," ");
   if(!br){ setMsg("loginMsg","bad","اختار الفرع."); return }
   if(nm.split(" ").length<2){ setMsg("loginMsg","bad","اكتب اسمك ثنائي (الاسم واسم الأب)."); return }
+  var dev=$("inDev").value; if(!dev){ setMsg("loginMsg","bad","اختار نوع الجهاز: جهاز جرد ولا موبايل."); $("loginView").hidden=false; $("appView").hidden=true; return }
   setMsg("loginMsg","info", ses&&ses.branch ? "بيرجّعك للجرد اللي كنت فيه…" : "بيحمّل الرصيد والأكواد…"); $("btnLogin").disabled=true;
   try{
     var tok={branch:br,pin:pin};
     var r=await call("login",tok);
     var m=await loadMaster(r.masterVer);
     S.tok=tok; S.name=nm; S.branch=r.branch; S.syncRow=0; S.syncChg=0; setTimeout(function(){ try{ loadRef() }catch(e){} },1500); S.isAdmin=r.isAdmin; S.settings=r.settings;
-    lsSet("inv.name",nm); lsSet("inv.branch",br); saveSession();
+    lsSet("inv.name",nm); lsSet("inv.branch",br); lsSet("inv.dev",dev); applyDev(); saveSession();
     buildData(r.stock,m);
     try{ S.queue=JSON.parse(lsGet("inv.queue."+br)||"[]") }catch(e){ S.queue=[] }
     $("loginView").hidden=true; $("appView").hidden=false;
@@ -1218,6 +1230,7 @@ async function camLoop(){
     try{ CAM.k=(CAM.k||0)+1; var t=await camDecode(v,v.videoWidth,v.videoHeight,CAM.k%2===1); if(t&&CAM.on) camGot(t) }catch(e){} CAM.busy=false }
   CAM.timer=setTimeout(camLoop,CAM.det?120:200) }
 async function camStart(){
+  if(isScanner()){ camStop(); scanEl.focus(); return }
   if(!S.col){ setMsg("scanMsg","warn","ابدأ عمود الأول."); return }
   if(CAM.on) return;
   if(window.top!==window&&lsGet("inv.camPop")==="1"){ camPopup(); return } $("camBox").hidden=false; camStat("بيفتح الكاميرا…");
