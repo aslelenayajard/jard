@@ -1376,13 +1376,18 @@ $("imSave").onclick=async function(){ if(IM.mode==="replace") return imReplace(t
 function imAnyDate(v){
   if(v instanceof Date&&!isNaN(v)){ var d=new Date(v.getTime()+12*3600e3); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0") }
   if(typeof v==="number"&&v>20000&&v<80000){ var d2=new Date(Math.round((v-25569)*864e5)+12*3600e3); return d2.getUTCFullYear()+"-"+String(d2.getUTCMonth()+1).padStart(2,"0")+"-"+String(d2.getUTCDate()).padStart(2,"0") }
-  var s=String(v==null?"":v).trim(), m; if(!s) return "";
-  var last=function(y,mo){ return y+"-"+String(mo).padStart(2,"0")+"-"+String(new Date(y,mo,0).getDate()).padStart(2,"0") };
-  if((m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+  var s=String(v==null?"":v).trim().replace(/\s+/g,""), m; if(!s) return "";
+  var last=function(y,mo){ if(mo<1||mo>12) return ""; return y+"-"+String(mo).padStart(2,"0")+"-"+String(new Date(y,mo,0).getDate()).padStart(2,"0") };
+  /* شهر وسنة بأي ترتيب: لو الرقم الأول أكبر من 12 يبقى سنة، غير كده يبقى شهر */
+  var my=function(a,b){ a=+a; b=+b; if(a>12) return last(2000+a,b); return last(2000+b,a) };
+  if((m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/))) return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
   if((m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/))) return m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");
-  if((m=s.match(/^(\d{1,2})[-\/.](\d{4})$/))&&+m[1]>=1&&+m[1]<=12) return last(+m[2],+m[1]);
-  if((m=s.match(/^(\d{1,2})[-\/.](\d{2})$/))&&+m[1]>=1&&+m[1]<=12) return last(2000+ +m[2],+m[1]);
-  if((m=s.match(/^(\d{2})(\d{2})$/))&&+m[1]>=1&&+m[1]<=12) return last(2000+ +m[2],+m[1]);
+  if((m=s.match(/^(\d{4})[-\/.](\d{1,2})$/))) return last(+m[1],+m[2]);
+  if((m=s.match(/^(\d{1,2})[-\/.](\d{4})$/))) return last(+m[2],+m[1]);
+  if((m=s.match(/^(\d{1,2})[-\/.](\d{1,2})$/))) return my(m[1],m[2]);
+  if((m=s.match(/^(\d{2})(\d{2})$/))) return my(m[1],m[2]);
+  if((m=s.match(/^(20\d{2})(\d{2})$/))) return last(+m[1],+m[2]);
+  if((m=s.match(/^(\d{2})(20\d{2})$/))) return last(+m[2],+m[1]);
   return imDate(s) }
 function imXRow(code,name,b,e,q,i){
   var r={i:i,code:code,q:q,dexp:e,id:"xl"+Date.now().toString(36)+"_"+i};
@@ -1425,16 +1430,18 @@ openProduct=function(p){
   if(prev.length) h+='<div class="msg warn">اتجرد قبل كده: '+prev.slice(0,6).map(function(x){return "عمود "+x.col+" ("+esc(x.by)+") "+x.q+(x.e?" · "+dmy(x.e):"")}).join(" · ")+(prev.length>6?" …":"")+'</div>';
   h+='<div class="row">';
   if(fromCode) h+='<div class="msg '+(p.guess?'warn':'info')+'" style="flex:1 1 100%">من الكود: التشغيلة <b class="mono">'+esc(p.batch)+'</b> — الصلاحية <b>'+esc(dmy(p.exp))+'</b>'+(p.guess?' — الكود من غير فواصل، راجع التشغيلة من على العلبة':'')+'</div>';
-  else h+='<label class="f" style="flex:0 1 220px">الصلاحية (شهر وسنة: 0927) — فاضي = من غير صلاحية<input type="text" id="inExp" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="MMYY" value="'+esc(OPEN.pin&&OPEN.last?(OPEN.last.slice(5,7)+OPEN.last.slice(2,4)):"")+'"></label>';
+  else h+='<label class="f" style="flex:0 1 220px">الصلاحية (شهر وسنة: 0927 أو 2709) — فاضي = من غير صلاحية<input type="text" id="inExp" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="0927" value="'+esc(OPEN.pin&&OPEN.last?dmy(OPEN.last):"")+'"></label>';
   h+='<label class="f" style="flex:0 1 130px">الكمية<input type="number" id="inQty" class="qty" min="0" max="999" step="any" inputmode="decimal"></label><button class="btn" id="btnAdd">حفظ</button></div>';
   if(!fromCode) h+='<div class="row" style="align-items:center"><span class="muted" id="expShow"></span>'+(OPEN.last?'<button type="button" class="btn ghost sm" id="expSame">نفس اللي فاتت ('+esc(dmy(OPEN.last).slice(3))+')</button>':'')+'<label class="chip" style="cursor:pointer"><input type="checkbox" id="expPin"'+(OPEN.pin?" checked":"")+'> ثبّت الصلاحية للأصناف الجاية</label></div>';
   h+='<div id="expWarn"></div>';
   var card=$("prodCard"); card.innerHTML=h; card.hidden=false; scanEl.value="";
   if(!fromCode){ var ie=$("inExp");
-    var show=function(){ var x=openExp(ie.value); $("expShow").textContent=x.bad?"⚠ الصلاحية مش مفهومة — اكتب الشهر والسنة 4 أرقام (0927)":x.none?"من غير صلاحية ← "+dmy(OPEN.NOEXP):"← "+dmy(x.e); $("expWarn").innerHTML=x.e&&expiryTag(x.e)?'<div class="msg warn">'+expiryTag(x.e)+' الصلاحية '+esc(dmy(x.e))+'</div>':"" };
+    var show=function(){ var x=openExp(ie.value); $("expShow").textContent=x.bad?"⚠ الصلاحية مش مفهومة — اكتب الشهر والسنة (0927 أو 2709)":x.none?"من غير صلاحية ← "+dmy(OPEN.NOEXP):"← "+dmy(x.e); $("expWarn").innerHTML=x.e&&expiryTag(x.e)?'<div class="msg warn">'+expiryTag(x.e)+' الصلاحية '+esc(dmy(x.e))+'</div>':"" };
     ie.addEventListener("input",show); show();
-    ie.addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); if(openExp(ie.value).bad) return; $("inQty").focus() } });
-    if($("expSame")) $("expSame").onclick=function(){ ie.value=OPEN.last.slice(5,7)+OPEN.last.slice(2,4); show(); $("inQty").focus() };
+    var fmtE=function(){ var x=openExp(ie.value); if(x.e&&!x.bad){ ie.value=dmy(x.e); show() } };
+    ie.addEventListener("blur",fmtE);
+    ie.addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); if(openExp(ie.value).bad) return; fmtE(); $("inQty").focus() } });
+    if($("expSame")) $("expSame").onclick=function(){ ie.value=dmy(OPEN.last); show(); $("inQty").focus() };
     $("expPin").onchange=function(){ OPEN.pin=this.checked };
     ie.focus(); if(ie.value) ie.select() }
   else $("inQty").focus();
@@ -1446,7 +1453,7 @@ saveCurrent=function(){
   var q=parseFloat($("inQty").value); if(!okQty(q)){ setMsg("scanMsg","warn",QTY_MSG); $("inQty").value=""; $("inQty").focus(); return }
   var e, b, src;
   if(pr.fromCode){ e=pr.p.exp; b=pr.p.batch; src="code" }
-  else { var x=openExp($("inExp").value); if(x.bad){ setMsg("scanMsg","warn","الصلاحية مش مفهومة — اكتب الشهر والسنة 4 أرقام (مثلاً 0927) أو سيبها فاضية."); $("inExp").focus(); return }
+  else { var x=openExp($("inExp").value); if(x.bad){ setMsg("scanMsg","warn","الصلاحية مش مفهومة — اكتب الشهر والسنة (مثلاً 0927 أو 2709) أو سيبها فاضية."); $("inExp").focus(); return }
     e=x.none?OPEN.NOEXP:x.e; b=openBatch(pr.ref,e); src="open"; if(!x.none) OPEN.last=e; OPEN.pin=$("expPin").checked; if(OPEN.pin&&x.none) OPEN.pin=false }
   addEntry({r:pr.ref,q:q,b:b,e:e,src:src,code:pr.p.raw||""}) };
 SRC_AR.open="جرد افتتاحي";
