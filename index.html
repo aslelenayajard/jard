@@ -1201,9 +1201,9 @@ function camGot(txt){
   var now=Date.now(); if(txt===CAM.last&&now-CAM.lastT<1800){ CAM.lastT=now; return } CAM.last=txt; CAM.lastT=now;
   camBeep(); $("camBox").classList.add("hit"); setTimeout(function(){ $("camBox").classList.remove("hit") },250);
   onScan(txt);
-  /* بعد كل قراية الكاميرا بتقفل (إلا في العدّ السريع) — والصيدلي يدوس 📷 تاني للصنف اللي بعده */
-  /* الكاميرا بتفضل شغالة: أي سكان جديد بيفتح الصنف الجديد مكان القديم (اللي ما اتحفظش بيتلغي) */
-  CAM.cool=Date.now()+1200; if(!$("fastMode").checked){ var pc=$("prodCard"); if(pc&&!pc.hidden) pc.scrollIntoView({block:"nearest",behavior:"smooth"}) }
+  /* بعد كل قراية الكاميرا بتقفل (إلا في العدّ السريع). لو الصنف غلط: دوس 📷 تاني والقراية الجديدة بتفتح مكانه.
+     وبعد الحفظ الكاميرا بتفتح تاني لوحدها — بس على الأجهزة اللي اشتغلت عليها الكاميرا قبل كده */
+  if(!$("fastMode").checked){ camStop(); var pc=$("prodCard"); if(pc&&!pc.hidden) pc.scrollIntoView({block:"center",behavior:"smooth"}); else window.scrollTo({top:0,behavior:"smooth"}) }
   if(S.product&&$("inExp")) $("inExp").focus(); else if(S.product&&$("inQty")) $("inQty").focus(); else scanEl.blur();
   var n=S.product?prodName(S.product.ref):""; camStat(n?"اتقرى: "+n:"اتقرى ✓") }
 async function camLoop(){
@@ -1249,7 +1249,9 @@ $("camFile").onchange=async function(){
   img.onerror=function(){ camStat("الصورة مش مقروءة") }; img.src=url };
 /* after each saved line: keep the keyboard closed while the camera is on, and don't re-read the same box instantly */
 var _addEntry0=addEntry;
-addEntry=function(en){ _addEntry0(en); if(CAM.on){ scanEl.blur(); CAM.lastT=Date.now(); CAM.cool=Date.now()+($("fastMode").checked?700:900); camStat("اتسجل: "+(en.r?prodName(en.r):en.n)+" — "+en.q) } };
+addEntry=function(en){ _addEntry0(en);
+  if(!CAM.on&&S.col&&lsGet("inv.camAuto")==="1"&&!(window.top!==window&&lsGet("inv.camPop")==="1")){ CAM.lastT=Date.now(); CAM.cool=Date.now()+1200; camStart(); window.scrollTo({top:0,behavior:"smooth"}) }
+  if(CAM.on){ scanEl.blur(); CAM.lastT=Date.now(); CAM.cool=Math.max(CAM.cool,Date.now()+($("fastMode").checked?700:900)); camStat("اتسجل: "+(en.r?prodName(en.r):en.n)+" — "+en.q) } };
 ["btnLeave","finishYes"].forEach(function(id){ $(id).addEventListener("click",camStop) });
 document.querySelectorAll("nav.tabs button").forEach(function(b){ b.addEventListener("click",function(){ if(b.dataset.tab!=="count") camStop() }) });
 document.addEventListener("visibilitychange",function(){ if(document.hidden&&CAM.on) camStop() });
