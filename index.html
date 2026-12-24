@@ -1126,12 +1126,15 @@ function camGot(txt){
   txt=String(txt||"").replace(/^\u001d+/,"").replace(/^\](d2|C1|Q3|e0)/i,"").trim(); if(!txt) return;
   var now=Date.now(); if(txt===CAM.last&&now-CAM.lastT<1800){ CAM.lastT=now; return } CAM.last=txt; CAM.lastT=now;
   camBeep(); $("camBox").classList.add("hit"); setTimeout(function(){ $("camBox").classList.remove("hit") },250);
-  onScan(txt); if(S.product&&$("inQty")) $("inQty").focus(); else scanEl.blur();
+  onScan(txt);
+  /* بعد كل قراية الكاميرا بتقفل (إلا في العدّ السريع) — والصيدلي يدوس 📷 تاني للصنف اللي بعده */
+  if(!$("fastMode").checked){ camStop(); var pc=$("prodCard"); if(pc&&!pc.hidden) pc.scrollIntoView({block:"center",behavior:"smooth"}); else window.scrollTo({top:0,behavior:"smooth"}) }
+  if(S.product&&$("inExp")) $("inExp").focus(); else if(S.product&&$("inQty")) $("inQty").focus(); else scanEl.blur();
   var n=S.product?prodName(S.product.ref):""; camStat(n?"اتقرى: "+n:"اتقرى ✓") }
 async function camLoop(){
   if(!CAM.on) return; var v=$("camVid"), wait=camWaiting(); $("camPause").hidden=!wait;
   if(!wait&&!CAM.busy&&v.readyState>=2&&Date.now()>CAM.cool){ CAM.busy=true;
-    try{ var t=await camDecode(v,v.videoWidth,v.videoHeight,true); if(t&&CAM.on) camGot(t) }catch(e){} CAM.busy=false }
+    try{ CAM.k=(CAM.k||0)+1; var t=await camDecode(v,v.videoWidth,v.videoHeight,CAM.k%2===1); if(t&&CAM.on) camGot(t) }catch(e){} CAM.busy=false }
   CAM.timer=setTimeout(camLoop,CAM.det?120:200) }
 async function camStart(){
   if(!S.col){ setMsg("scanMsg","warn","ابدأ عمود الأول."); return }
@@ -1247,7 +1250,7 @@ function camPopRun(w){
     cv.width=Math.round(sw*k); cv.height=Math.round(sh*k); cv.getContext("2d",{willReadFrequently:true}).drawImage(src,sx,sy,sw,sh,0,0,cv.width,cv.height);
     try{ return P.zx.r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText() }catch(e){ try{ return P.zx.r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv).invert()))).getText() }catch(e2){ return null } } }
   async function loop(){ if(!P.on||w.closed) return; var v=$p("v");
-    if(!waiting()&&!P.busy&&v.readyState>=2&&Date.now()>P.cool){ P.busy=true; try{ var t=await dec(v,v.videoWidth,v.videoHeight,true); if(t) got(t) }catch(e){} P.busy=false }
+    if(!waiting()&&!P.busy&&v.readyState>=2&&Date.now()>P.cool){ P.busy=true; try{ P.k=(P.k||0)+1; var t=await dec(v,v.videoWidth,v.videoHeight,P.k%2===1); if(t) got(t) }catch(e){} P.busy=false }
     w.setTimeout(loop,P.det?120:200) }
   function stop(){ P.on=false; try{ var s=$p("v").srcObject; s&&s.getTracks().forEach(function(t){t.stop()}) }catch(e){} }
   $p("ph").onchange=function(){ var f=this.files&&this.files[0]; if(!f) return; idle("بيقرا الصورة…"); var url=w.URL.createObjectURL(f), img=new w.Image();
