@@ -422,7 +422,7 @@ async function doLogin(ses){
     $("chipUser").hidden=false; $("chipUser").innerHTML="الصيدلي: <b>"+esc(nm)+"</b>";
     $("chipSync").hidden=false; $("btnLogout").hidden=false; $("tabAdmin").hidden=!S.isAdmin;
     $("thQty").value=S.settings.thQty; $("thVal").value=S.settings.thVal;
-    if(!STOCK_REFS.length) $("banner").innerHTML='<div class="msg warn">رصيد الفرع ده لسه ما اترفعش. المدير يرفعه من تبويب «الإدارة» قبل ما الجرد يبدأ.</div>';
+    if(!STOCK_REFS.length&&S.isAdmin) $("banner").innerHTML='<div class="msg warn">رصيد الفرع ده لسه ما اترفعش — الجرد هيشتغل «جرد افتتاحي». لو الفرع ليه رصيد، ارفعه من تبويب «الإدارة» قبل ما الجرد يبدأ.</div>';
     updateChips(); await syncNow(); setInterval(syncNow,15000); setInterval(flushQueue,5000);
     var lc=lsGet("inv.col."+br); if(lc) $("inCol").value=lc;
     if(ses&&ses.col){ $("inCol").value=ses.col; await startColumn() }
