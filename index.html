@@ -156,7 +156,7 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
       <div class="row" style="justify-content:space-between;align-items:center">
         <h2>عمود <span id="curCol" class="mono"></span></h2>
         <div class="row" style="gap:6px">
-          <label class="chip" style="cursor:pointer"><input type="checkbox" id="fastMode"> عدّ سريع (كل سكان = 1)</label>
+          <label class="chip" style="cursor:pointer"><input type="checkbox" id="fastMode"> عدّ سريع (كل سكان = 1)</label><label class="chip" id="refShowWrap" hidden style="cursor:pointer"><input type="checkbox" id="refShow"> اعرض الرصيد المرجعي</label>
           <button class="btn ghost sm" id="btnLeave">تغيير العمود</button>
           <button class="btn sm" id="btnFinish">إنهاء العمود</button>
         </div>
@@ -260,6 +260,12 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
       </div>
       <div class="stats" id="odStats"></div>
       <div class="panel"><h2>محتاج انتباه</h2><div id="odAlerts"></div></div>
+      <div id="odRefWrap" hidden style="display:flex;flex-direction:column;gap:14px">
+        <div class="panel"><h2>أغلى أصناف في الرصيد المرجعي ولسه ما اتجردتش</h2><p class="hint" style="margin-top:0">وجّه حد يدوّر عليهم قبل قفل الفرع. الرصيد المرجعي تقريبي.</p>
+          <div class="tablewrap" style="max-height:380px"><table><thead><tr><th>الصنف</th><th>الكود</th><th>المرجعي</th><th>القيمة المتوقعة</th></tr></thead><tbody id="odMissBody"></tbody></table></div></div>
+        <div class="panel"><h2>كميات بعيدة جدًا عن المرجعي</h2><p class="hint" style="margin-top:0">ممكن يكون الصنف لسه بيتجرد في عمود تاني — راجعه لما أعمدته تخلص.</p>
+          <div class="tablewrap" style="max-height:380px"><table><thead><tr><th>الصنف</th><th>اتجرد</th><th>المرجعي</th><th>الفرق بالقيمة</th><th>الأعمدة</th></tr></thead><tbody id="odFarBody"></tbody></table></div></div>
+      </div>
       <div class="panel">
         <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">الأعمدة</h2>
           <select id="odColF" style="width:auto"><option value="all">الكل</option><option value="open">مفتوح</option><option value="idle">مفتوح ومتوقف +15 دقيقة</option><option value="rev">خلص ومحتاج مراجعة</option><option value="ok">خلص واتراجع</option></select></div>
@@ -311,6 +317,13 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
       </div>
       <p class="hint">الملف لازم يكون فيه أعمدة: Product Ref، Product Name، Batch Number، Expiry Date، Quantity، Sales Price include Tax. والـ Barcode والـ GTIN لو موجودين. رفع رصيد جديد بيمسح القديم بتاع الفرع ده بس.</p>
       <div id="upMsg"></div>
+    </div>
+    <div class="panel">
+      <h2>رصيد مرجعي للمتابعة بس (الجرد الافتتاحي)</h2>
+      <div class="row"><label class="f">ملف المخزون (فيه رقم الصنف وعمود لكل فرع)<input type="file" id="upRef" accept=".xlsx,.xls,.csv"></label><button class="btn ghost" id="btnUpRef">رفع</button></div>
+      <p class="hint">بيظهر للمدير بس في تاب المتابعة: نسبة الإنجاز، وأغلى الأصناف اللي لسه ما اتجردتش، والكميات البعيدة عن المتوقع. الصيادلة ما بيشوفوهوش، ومش بيدخل في الجرد ولا في فواتير Juleb. الملف بيترفع لكل فرع ليه عمود باسمه (مثلاً «… النسيم»).</p>
+      <label class="chip" style="cursor:pointer;align-self:flex-start"><input type="checkbox" id="refAllow"> اسمح للصيادلة يشوفوا الرصيد المرجعي (بيظهر لهم زر في صفحة الجرد)</label>
+      <div id="upRefMsg"></div>
     </div>
     <div class="panel">
       <h2>تحديث أكواد الشركة</h2>
@@ -437,7 +450,7 @@ async function doLogin(ses){
     var tok={branch:br,pin:pin};
     var r=await call("login",tok);
     var m=await loadMaster(r.masterVer);
-    S.tok=tok; S.name=nm; S.branch=r.branch; S.syncRow=0; S.syncChg=0; S.isAdmin=r.isAdmin; S.settings=r.settings;
+    S.tok=tok; S.name=nm; S.branch=r.branch; S.syncRow=0; S.syncChg=0; setTimeout(function(){ try{ loadRef() }catch(e){} },1500); S.isAdmin=r.isAdmin; S.settings=r.settings;
     lsSet("inv.name",nm); lsSet("inv.branch",br); saveSession();
     buildData(r.stock,m);
     try{ S.queue=JSON.parse(lsGet("inv.queue."+br)||"[]") }catch(e){ S.queue=[] }
@@ -1468,7 +1481,7 @@ openProduct=function(p){
   if($("fastMode").checked){ var e0=fromCode?p.exp:(OPEN.pin&&OPEN.last?OPEN.last:OPEN.NOEXP); addEntry({r:ref,q:1,b:fromCode?p.batch:openBatch(ref,e0),e:e0,src:fromCode?"code":"open",code:p.raw||""}); scanEl.value=""; return }
   var prev=countedRows(ref), prevQ=prev.reduce(function(a,x){return a+x.q},0), h='';
   h+='<div class="row" style="justify-content:space-between;align-items:flex-start"><div style="min-width:0"><div class="prod-name">'+esc(name)+'</div><div class="muted mono" style="font-size:13px">'+esc(ref)+'</div></div><span class="pill info">جرد افتتاحي</span></div>';
-  h+='<div class="kv"><span>اتجرد لحد دلوقتي: <b class="num">'+fmt(prevQ)+'</b></span><span>السعر: <b class="num">'+fmt(prodPrice(ref),2)+'</b></span></div>';
+  h+='<div class="kv"><span>اتجرد لحد دلوقتي: <b class="num">'+fmt(prevQ)+'</b></span>'+(REF_N&&$("refShow").checked?'<span>الرصيد المرجعي: <b class="num">'+(REF[ref]?qf(REF[ref].q):'0')+'</b></span>':'')+'<span>السعر: <b class="num">'+fmt(prodPrice(ref),2)+'</b></span></div>';
   if(prev.length) h+='<div class="msg warn">اتجرد قبل كده: '+prev.slice(0,6).map(function(x){return "عمود "+x.col+" ("+esc(x.by)+") "+x.q+(x.e?" · "+dmy(x.e):"")}).join(" · ")+(prev.length>6?" …":"")+'</div>';
   h+='<div class="row">';
   if(fromCode) h+='<div class="msg '+(p.guess?'warn':'info')+'" style="flex:1 1 100%">من الكود: التشغيلة <b class="mono">'+esc(p.batch)+'</b> — الصلاحية <b>'+esc(dmy(p.exp))+'</b>'+(p.guess?' — الكود من غير فواصل، راجع التشغيلة من على العلبة':'')+'</div>';
@@ -1555,6 +1568,42 @@ renderDash=function(){ var o=isOpening(); $("openDash").hidden=!o; $("varDash").
 /* in an opening count the dashboard is for the manager only */
 var _render0=render;
 render=function(){ var b=document.querySelector('nav.tabs button[data-tab="dash"]'); if(b) b.hidden=isOpening()&&!S.isAdmin; _render0() };
+
+/* ---------- الرصيد المرجعي (للمدير) ---------- */
+var REF={}, REF_N=0;
+function refUi(){ var can=S.isAdmin||!!(S.settings&&S.settings.showRef); $("refShowWrap").hidden=!can; if(!can) $("refShow").checked=false; $("refAllow").checked=!!(S.settings&&S.settings.showRef) }
+async function loadRef(){ REF={}; REF_N=0; refUi(); if(!S.isAdmin&&!(S.settings&&S.settings.showRef)) return; try{ var L=await call("getRef",S.tok); L.forEach(function(r){ if(r[1]>0){ REF[r[0]]={q:r[1],c:r[2]}; REF_N++ } }); render() }catch(e){} }
+$("btnUpRef").onclick=async function(){
+  var f=$("upRef").files[0]; if(!f){ setMsg("upRefMsg","warn","اختار الملف الأول."); return }
+  try{ var a=await readFile(f), h=a[0].map(function(x){return String(x).trim()}), iR=-1, iC=-1;
+    h.forEach(function(x,i){ if(iR<0&&/^(رقم الصنف|كود الصنف|internal reference|product ref)$/i.test(x)) iR=i; if(iC<0&&/^(التكلفة|cost)$/i.test(x)) iC=i });
+    if(iR<0){ setMsg("upRefMsg","bad","مش لاقي عمود «رقم الصنف»."); return }
+    var brs=[].map.call($("upBranch").options,function(o){return o.value}).filter(Boolean), plan=[];
+    brs.forEach(function(b){ var w=b.split("-").pop().trim(); var i=h.findIndex(function(x,j){ return j!==iR&&j!==iC&&w&&x.indexOf(w)>=0 }); if(i>=0) plan.push({b:b,i:i}) });
+    if(!plan.length){ var iq=h.findIndex(function(x){return /^(الكمية|quantity|qty)$/i.test(x)}); if(iq>=0) plan.push({b:$("upBranch").value,i:iq}) }
+    if(!plan.length){ setMsg("upRefMsg","bad","مش لاقي عمود كمية باسم أي فرع."); return }
+    setMsg("upRefMsg","info","بيرفع…"); var out=[];
+    for(var k=0;k<plan.length;k++){ var p=plan[k], rows=a.slice(1).filter(function(r){ return String(r[iR]).trim()&&Number(r[p.i])>0 }).map(function(r){ return [String(r[iR]).trim(),Number(r[p.i])||0,iC>=0?Number(r[iC])||0:0] });
+      var n=await call("adminUploadRef",$("inPin").value.trim()||S.tok.pin,p.b,rows); out.push(p.b+": "+fmt(n)+" صنف") }
+    setMsg("upRefMsg","good","اترفع الرصيد المرجعي — "+out.join(" · ")); loadRef() }
+  catch(e){ setMsg("upRefMsg","bad","الرفع ما نجحش: "+errText(e)) } };
+var _renderOpenDash0=renderOpenDash;
+renderOpenDash=function(){ _renderOpenDash0(); var has=REF_N>0; $("odRefWrap").hidden=!has; if(!has) return;
+  var cnt={}, cols={}; allEntries().forEach(function(e){ if(!e.r) return; cnt[e.r]=(cnt[e.r]||0)+(Number(e.q)||0); (cols[e.r]=cols[e.r]||{})[e.col]=1 });
+  var expV=0, doneV=0, doneN=0, miss=[], far=[];
+  Object.keys(REF).forEach(function(k){ var x=REF[k], p=prodPrice(k), ev=x.q*p; expV+=ev;
+    if(cnt[k]){ doneN++; doneV+=ev; var c=cnt[k];
+      if((x.q>=5&&c<x.q*0.2)||c>x.q*3+5) far.push({k:k,c:c,q:x.q,d:(c-x.q)*p}) }
+    else miss.push({k:k,q:x.q,v:ev}) });
+  var pN=doneN/REF_N, pV=expV?doneV/expV:0;
+  $("odStats").insertAdjacentHTML("afterbegin",'<div class="stat"><div class="l">الإنجاز مقارنة بالرصيد المرجعي</div><div class="v num">'+(pN*100).toFixed(1)+'%</div><div class="bar"><i style="width:'+(pN*100).toFixed(1)+'%"></i></div><div class="l num">'+fmt(doneN)+' من '+fmt(REF_N)+' صنف · '+(pV*100).toFixed(1)+'% من قيمة '+fmt(expV)+'</div></div>');
+  miss.sort(function(a,b){return b.v-a.v}); far.sort(function(a,b){return Math.abs(b.d)-Math.abs(a.d)});
+  $("odMissBody").innerHTML=miss.slice(0,50).map(function(m){ return '<tr><td class="wrap">'+esc(prodName(m.k))+'</td><td class="mono">'+esc(m.k)+'</td><td class="num">'+qf(m.q)+'</td><td class="num">'+fmt(m.v)+'</td></tr>' }).join("")||'<tr><td colspan="4" class="muted">كله اتجرد ✓</td></tr>';
+  $("odFarBody").innerHTML=far.slice(0,50).map(function(f){ return '<tr><td class="wrap">'+esc(prodName(f.k))+'</td><td class="num"><b>'+qf(f.c)+'</b></td><td class="num">'+qf(f.q)+'</td><td class="num">'+fmt(f.d)+'</td><td class="num">'+Object.keys(cols[f.k]||{}).join("، ")+'</td></tr>' }).join("")||'<tr><td colspan="5" class="muted">مفيش ✓</td></tr>' };
+
+$("refShow").checked=lsGet("inv.refShow")==="1";
+$("refShow").onchange=function(){ lsSet("inv.refShow",this.checked?"1":"0"); if(this.checked&&!REF_N) loadRef() };
+$("refAllow").onchange=async function(){ var on=this.checked; try{ await call("adminSetShowRef",$("inPin").value.trim()||S.tok.pin,on); S.settings.showRef=on; refUi(); setMsg("upRefMsg","good",on?"الصيادلة يقدروا يشوفوا الرصيد المرجعي (بعد ما يعملوا تحديث أو دخول جديد).":"الرصيد المرجعي اتقفل عن الصيادلة.") }catch(e){ this.checked=!on; setMsg("upRefMsg","bad",errText(e)) } };
 })();
 </script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});</script>
