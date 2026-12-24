@@ -300,6 +300,17 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
       <div id="repMsg"></div>
     </div>
     <div class="panel">
+      <h2>فواتير الرصيد الافتتاحي لـ Juleb</h2>
+      <p class="muted" style="margin:0">بتتعمل من اللي اتجرد في الفرع: سعر الوحدة = سعر البيع من غير ضريبة، والخصم = الفرق بين سعر البيع والتكلفة (أقل خصم 7% مع الحفاظ على إجمالي التكلفة)، والصنف ما بيتقسمش على فاتورتين. الحساب كله على الجهاز ده، مش بيتقّل الرابط.</p>
+      <div class="row" style="align-items:flex-end">
+        <label class="f" style="flex:0 1 170px">أقصى عدد سطور للفاتورة<input type="number" id="invMax" value="1000" min="50" max="5000" inputmode="numeric"></label>
+        <label class="f" style="flex:0 1 150px">أقل خصم %<input type="number" id="invMin" value="7" min="0" max="50" step="0.5" inputmode="decimal"></label>
+        <button class="btn" id="btnInv">جهّز الفواتير</button>
+      </div>
+      <div id="invMsg"></div>
+      <div id="invOut"></div>
+    </div>
+    <div class="panel">
       <div class="row" style="justify-content:space-between;align-items:center"><h2>أداء الصيادلة</h2><div class="row" style="gap:6px"><button class="btn sm" id="btnPharmX">Excel</button><button class="btn ghost sm" id="btnPharmP">PDF</button></div></div>
       <div class="tablewrap"><table><thead><tr><th rowspan="2">الصيدلي</th><th rowspan="2">أعمدة</th><th colspan="3">الأصناف</th><th colspan="3">القيمة (ريال)</th></tr><tr><th>عدد</th><th>% من الصيدلية</th><th>% من المجرود</th><th>قيمة</th><th>% من الصيدلية</th><th>% من المجرود</th></tr></thead><tbody id="pharmBody2"></tbody></table></div>
       <div id="pharmMsg"></div>
@@ -484,7 +495,7 @@ async function loadMaster(ver){
 }
 function buildData(stock,m){
   STOCK={}; PROD={}; CODES={};
-  m.prods.forEach(function(p){ PROD[p[0]]={ref:p[0],name:p[1],price:p[2]||0} });
+  m.prods.forEach(function(p){ PROD[p[0]]={ref:p[0],name:p[1],price:p[2]||0,cost:p[3]||0,tax:p[4]==null||p[4]===""?15:+p[4],jname:p[5]||p[1],juleb:p[6]===0||p[6]==="0"?false:true} });
   stock.forEach(function(r){ var s=STOCK[r[0]]||(STOCK[r[0]]={ref:r[0],name:r[1],price:r[7]||0,qty:0,batches:[]}); s.qty+=r[6]; s.batches.push({b:r[4],e:r[5],q:r[6]}); if(!s.price) s.price=r[7]||0;
     [r[2],r[3]].forEach(function(c){ var k=keyOf(c); if(k&&!CODES[k]) CODES[k]=r[0] }) });
   m.codes.forEach(function(c){ var k=keyOf(c[0]); if(k&&!CODES[k]) CODES[k]=c[1] });
@@ -1135,9 +1146,9 @@ $("btnUpMaster").onclick=async function(){
   setMsg("upMMsg","info","بيقرأ الملف…");
   try{
     var a=await readFile(f), h=a[0]||[];
-    var cols=[hIdx(h,["internal reference","product ref"]),hIdx(h,["barcode"]),hIdx(h,["name","product name"]),hIdx(h,["product category","category"]),hIdx(h,["gtin"]),hIdx(h,["extra gtins/gtin","extra gtins"]),hIdx(h,["extra barcodes/extra barcodes","extra barcodes"]),hIdx(h,["sales price include tax","sales price","price"])];
+    var cols=[hIdx(h,["internal reference","product ref"]),hIdx(h,["barcode"]),hIdx(h,["name","product name"]),hIdx(h,["product category","category"]),hIdx(h,["gtin"]),hIdx(h,["extra gtins/gtin","extra gtins"]),hIdx(h,["extra barcodes/extra barcodes","extra barcodes"]),hIdx(h,["sales price include tax","sales price","price"]),hIdx(h,["cost"]),hIdx(h,["tax %"]),hIdx(h,["juleb name"]),hIdx(h,["in juleb"])];
     if(cols[0]<0||cols[2]<0){ setMsg("upMMsg","bad","الملف لازم يكون فيه Internal Reference و Name."); return }
-    var rows=a.slice(1).map(function(r){ return cols.map(function(c,i){ return c<0?"":(i===7?(Number(r[c])||0):cellStr(r[c])) }) }).filter(function(r){ return r.join("")!=="" });
+    var rows=a.slice(1).map(function(r){ return cols.map(function(c,i){ return c<0?"":((i===7||i===8||i===9||i===11)?(r[c]===""||r[c]==null?"":(Number(r[c])||0)):cellStr(r[c])) }) }).filter(function(r){ return r.join("")!=="" });
     var n=await call("adminUploadMaster",$("inPin").value.trim(),rows);
     try{ localStorage.removeItem("inv.master") }catch(e){} IDB.del("master");
     setMsg("upMMsg","good","اترفعت أكواد الشركة: "+n+" سطر.");
@@ -1481,6 +1492,7 @@ openProduct=function(p){
   if($("fastMode").checked){ var e0=fromCode?p.exp:(OPEN.pin&&OPEN.last?OPEN.last:OPEN.NOEXP); addEntry({r:ref,q:1,b:fromCode?p.batch:openBatch(ref,e0),e:e0,src:fromCode?"code":"open",code:p.raw||""}); scanEl.value=""; return }
   var prev=countedRows(ref), prevQ=prev.reduce(function(a,x){return a+x.q},0), h='';
   h+='<div class="row" style="justify-content:space-between;align-items:flex-start"><div style="min-width:0"><div class="prod-name">'+esc(name)+'</div><div class="muted mono" style="font-size:13px">'+esc(ref)+'</div></div><span class="pill info">جرد افتتاحي</span></div>';
+  if(PROD[ref]&&PROD[ref].juleb===false) h+='<div class="msg warn">الصنف ده مش متكود في Juleb — اتجرده عادي، بس لازم يتكود في Juleb قبل رفع الفواتير.</div>';
   h+='<div class="kv"><span>اتجرد لحد دلوقتي: <b class="num">'+fmt(prevQ)+'</b></span>'+(REF_N&&$("refShow").checked?'<span>الرصيد المرجعي: <b class="num">'+(REF[ref]?qf(REF[ref].q):'0')+'</b></span>':'')+'<span>السعر: <b class="num">'+fmt(prodPrice(ref),2)+'</b></span></div>';
   if(prev.length) h+='<div class="msg warn">اتجرد قبل كده: '+prev.slice(0,6).map(function(x){return "عمود "+x.col+" ("+esc(x.by)+") "+x.q+(x.e?" · "+dmy(x.e):"")}).join(" · ")+(prev.length>6?" …":"")+'</div>';
   h+='<div class="row">';
@@ -1604,6 +1616,70 @@ renderOpenDash=function(){ _renderOpenDash0(); var has=REF_N>0; $("odRefWrap").h
 $("refShow").checked=lsGet("inv.refShow")==="1";
 $("refShow").onchange=function(){ lsSet("inv.refShow",this.checked?"1":"0"); if(this.checked&&!REF_N) loadRef() };
 $("refAllow").onchange=async function(){ var on=this.checked; try{ await call("adminSetShowRef",$("inPin").value.trim()||S.tok.pin,on); S.settings.showRef=on; refUi(); setMsg("upRefMsg","good",on?"الصيادلة يقدروا يشوفوا الرصيد المرجعي (بعد ما يعملوا تحديث أو دخول جديد).":"الرصيد المرجعي اتقفل عن الصيادلة.") }catch(e){ this.checked=!on; setMsg("upRefMsg","bad",errText(e)) } };
+/* ---------- فواتير الرصيد الافتتاحي لـ Juleb (من غير سيرفر) ---------- */
+var INV=null;
+function buildInvoices(maxLines,minD){
+  var agg={}, skip=[], approx=0;
+  allEntries().forEach(function(e){ var q=Number(e.q)||0; if(q<=0) return;
+    var p=e.r?PROD[e.r]:null;
+    if(!p||p.juleb===false){ skip.push({code:e.r||e.code,name:e.r?prodName(e.r):(e.n||""),q:q,col:e.col,why:!e.r?"كود مش معروف":"مش متكود في Juleb"}); return }
+    var k=e.r+"|"+String(e.b||"").toUpperCase()+"|"+(e.e||""); var a=agg[k]||(agg[k]={ref:e.r,b:String(e.b||"").toUpperCase(),e:e.e||OPEN.NOEXP,q:0}); a.q+=q });
+  /* هامش الربح الوسيط لتقدير التكلفة الناقصة */
+  var mg=[]; Object.keys(PROD).forEach(function(k){ var p=PROD[k]; if(p.juleb===false||!p.price) return; var sp=p.price/(1+(p.tax||0)/100); if(p.cost>0&&p.cost<=sp){ var m=1-p.cost/sp; if(m>=0.05&&m<=0.7) mg.push(m) } });
+  mg.sort(function(a,b){return a-b}); var med=mg.length?mg[Math.floor(mg.length/2)]:0.3;
+  var L=[]; Object.keys(agg).forEach(function(k){ var a=agg[k], p=PROD[a.ref], sp=(p.price||0)/(1+(p.tax||0)/100), c=p.cost, how="cost";
+    if(!(c>0&&c<=sp)){ c=sp*(1-med); how="approx"; approx++ }
+    if(!(sp>0)){ skip.push({code:a.ref,name:prodName(a.ref),q:a.q,col:"",why:"من غير سعر بيع"}); return }
+    var left=a.q; while(left>0){ var q=Math.min(999,left); left=+(left-q).toFixed(3);
+      L.push({ref:a.ref,name:p.jname||p.name,b:a.b||openBatch(a.ref,a.e),e:a.e,q:q,sp:sp,c:c,d0:(1-c/sp)*100,how:how}) } });
+  /* أقل خصم مع الحفاظ على الإجمالي */
+  var T0=0,A=0,Bv=0,C=0; L.forEach(function(l){ T0+=l.q*l.sp*(1-l.d0/100); if(l.d0<minD) A+=l.q*l.sp*(1-minD/100); else { Bv+=l.q*l.sp*(1-minD/100); C+=l.q*l.sp*(l.d0-minD)/100 } });
+  var K=C>0?(A+Bv-T0)/C:1; L.forEach(function(l){ l.d=l.d0<minD?minD:+(minD+(l.d0-minD)*K).toFixed(4); if(l.d>99.99) l.d=99.99; l.uc=+(l.sp*(1-l.d/100)).toFixed(4) });
+  L.sort(function(a,b){ return (a.name||"").localeCompare(b.name||"")||a.ref.localeCompare(b.ref)||(a.e||"").localeCompare(b.e||"") });
+  /* تقسيم الأجزاء من غير ما الصنف يتقسم */
+  var groups=[]; L.forEach(function(l){ var g=groups[groups.length-1]; if(!g||g.ref!==l.ref){ g={ref:l.ref,ls:[]}; groups.push(g) } g.ls.push(l) });
+  var NP=Math.max(1,Math.ceil(L.length/maxLines)), target=L.length/NP, parts=[[]];
+  groups.forEach(function(g){ var cur=parts[parts.length-1]; if(cur.length&&(cur.length+g.ls.length>maxLines||(parts.length<NP&&cur.length+g.ls.length>Math.ceil(target)))) parts.push(cur=[]); g.ls.forEach(function(l){ cur.push(l) }) });
+  return {parts:parts,skip:skip,approx:approx,K:K,T0:T0,med:med,minD:minD};
+}
+function invFile(i){ var P=INV.parts[i], aoa=[["Product","Batch Number","Expiry Date","Initial Demand","Unit Price","Discount %","Unit Cost","Sales Price"]];
+  P.forEach(function(l){ var d=String(l.e||"").split("-"); aoa.push(["["+l.ref+"] "+l.name,l.b,new Date(+d[0],(+d[1]||1)-1,+d[2]||1,12),l.q,+l.sp.toFixed(2),l.d,l.uc,+(PROD[l.ref].price||0).toFixed(2)]) });
+  var ws=XLSX.utils.aoa_to_sheet(aoa,{cellDates:true}); ws["!cols"]=[{wch:60},{wch:18},{wch:12},{wch:10},{wch:10},{wch:10},{wch:10},{wch:10}];
+  for(var r=1;r<aoa.length;r++){ var b=XLSX.utils.encode_cell({r:r,c:1}), e=XLSX.utils.encode_cell({r:r,c:2}), d=XLSX.utils.encode_cell({r:r,c:5}), u=XLSX.utils.encode_cell({r:r,c:6});
+    if(ws[b]){ ws[b].t="s"; ws[b].v=String(aoa[r][1]); ws[b].z="@" } if(ws[e]) ws[e].z="yyyy-mm-dd"; if(ws[d]) ws[d].z="0.0000"; if(ws[u]) ws[u].z="0.0000" }
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Sheet1");
+  saveFile("فاتورة مشتريات "+brn()+" - جزء "+(i+1)+" من "+INV.parts.length+".xlsx",xbytes(wb),XMIME,"invMsg") }
+function invSummary(){ var a=[["فرع "+brn()+" — فواتير الرصيد الافتتاحي ("+today()+")"],[],["الجزء","السطور","الأصناف","الكمية","قبل الخصم","بعد الخصم (التكلفة)","من","لحد"]], tq=0,tb=0,ta=0,tl=0;
+  INV.parts.forEach(function(P,i){ var b=0,c=0,q=0,refs={}; P.forEach(function(l){ b+=l.q*l.sp; c+=l.q*l.uc; q+=l.q; refs[l.ref]=1 }); tq+=q; tb+=b; ta+=c; tl+=P.length;
+    a.push([i+1,P.length,Object.keys(refs).length,+q.toFixed(3),+b.toFixed(2),+c.toFixed(2),(P[0]||{}).name||"",(P[P.length-1]||{}).name||""]) });
+  a.push(["الإجمالي",tl,"",+tq.toFixed(3),+tb.toFixed(2),+ta.toFixed(2)]); a.push([]);
+  a.push(["أقل خصم "+INV.minD+"% — الإجمالي بعد الخصم ثابت ("+fmt(INV.T0,2)+")"]); a.push(["أصناف تكلفتها تقديرية (هامش "+(INV.med*100).toFixed(1)+"%)",INV.approx]);
+  var wb=book(); XLSX.utils.book_append_sheet(wb,sheet(a,[34,9,9,10,14,16,30,30]),"الملخص");
+  var s=[["الكود","الصنف","الكمية","عمود","ليه مش في الفواتير"]]; INV.skip.forEach(function(x){ s.push([x.code,x.name,x.q,x.col,x.why]) });
+  XLSX.utils.book_append_sheet(wb,sheet(s,[18,50,8,8,24]),"مش هيترفع");
+  var d=[["كود الصنف","الصنف","التشغيلة","الصلاحية","الكمية","سعر البيع بدون ضريبة","التكلفة","الخصم الأصلي %","الخصم بعد التعديل %","مصدر التكلفة","الجزء"]];
+  INV.parts.forEach(function(P,i){ P.forEach(function(l){ d.push([l.ref,l.name,l.b,dmy(l.e),l.q,+l.sp.toFixed(2),+l.c.toFixed(4),+l.d0.toFixed(4),l.d,l.how==="cost"?"Juleb":"تقديرية",i+1]) }) });
+  XLSX.utils.book_append_sheet(wb,sheet(d,[12,50,18,12,8,12,10,12,12,10,6]),"التفاصيل");
+  saveFile(brn()+" - ملخص فواتير الرصيد الافتتاحي "+today()+".xlsx",xbytes(wb),XMIME,"invMsg") }
+$("btnInv").onclick=function(){
+  var mx=Math.max(50,parseInt($("invMax").value,10)||1000), mn=Math.max(0,parseFloat($("invMin").value)||0);
+  if(S.queue.length){ setMsg("invMsg","warn","في "+S.queue.length+" سطر لسه بيترفع من الجهاز ده — استنى لحد ما يترفعوا عشان الفواتير تبقى كاملة."); }
+  INV=buildInvoices(mx,mn); var tl=INV.parts.reduce(function(s,P){return s+P.length},0);
+  if(!tl){ $("invOut").innerHTML=""; setMsg("invMsg","bad","مفيش سطور تترفع."); return }
+  var h='<div class="tablewrap"><table><thead><tr><th>الجزء</th><th>السطور</th><th>قبل الخصم</th><th>بعد الخصم</th><th></th></tr></thead><tbody>';
+  INV.parts.forEach(function(P,i){ var b=0,c=0; P.forEach(function(l){ b+=l.q*l.sp; c+=l.q*l.uc }); h+='<tr><td class="num">'+(i+1)+'</td><td class="num">'+fmt(P.length)+'</td><td class="num">'+fmt(b,2)+'</td><td class="num">'+fmt(c,2)+'</td><td><button class="btn sm" data-p="'+i+'">⬇ تحميل</button></td></tr>' });
+  h+='</tbody></table></div><div class="row" style="margin-top:8px"><button class="btn ghost" id="btnInvSum">⬇ الملخص والتفاصيل</button><button class="btn ghost" id="btnInvAll">⬇ كل الأجزاء</button></div>';
+  if(INV.skip.length) h+='<div class="msg warn">'+INV.skip.length+' سطر مش هيترفع (أكواد مش معروفة أو أصناف مش متكودة في Juleb) — تفاصيلهم في ملف الملخص.</div>';
+  if(INV.approx) h+='<div class="msg info">'+INV.approx+' سطر تكلفته تقديرية (مفيش تكلفة في Juleb أو التكلفة أكبر من السعر).</div>';
+  $("invOut").innerHTML=h;
+  $("invOut").querySelectorAll("button[data-p]").forEach(function(b){ b.onclick=function(){ invFile(+b.dataset.p) } });
+  $("btnInvSum").onclick=invSummary;
+  $("btnInvAll").onclick=function(){ var i=0; (function nx(){ if(i>=INV.parts.length) return; invFile(i++); setTimeout(nx,900) })() };
+  setMsg("invMsg","good","اتجهز "+INV.parts.length+" جزء — "+fmt(tl)+" سطر.") };
+/* تنبيه في لوحة المتابعة: أصناف مش متكودة في Juleb */
+var _renderOpenDash1=renderOpenDash;
+renderOpenDash=function(){ _renderOpenDash1(); var n=0,refs={}; allEntries().forEach(function(e){ if(e.r&&PROD[e.r]&&PROD[e.r].juleb===false){ n++; refs[e.r]=1 } });
+  if(n) $("odAlerts").insertAdjacentHTML("beforeend",'<div class="msg warn"><b>'+n+' سطر ('+Object.keys(refs).length+' صنف) مش متكودين في Juleb</b> — لازم يتكودوا قبل فواتير الرصيد الافتتاحي.</div>') };
 })();
 </script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});</script>
