@@ -104,9 +104,15 @@ tr.neg td.d{color:var(--bad);font-weight:600} tr.pos td.d{color:var(--warn);font
 .cam .cbar span{flex:1 1 auto;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cam .cbar button{background:#2a2a2a;border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:15px;cursor:pointer}
 .cam .cbar button.on{background:#f5c518;color:#000}
+#rotWarn{position:fixed;inset:0;z-index:99999;background:#1F6F54;color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;font-size:20px;font-weight:700}
+#rotWarn .ic{font-size:64px;line-height:1;animation:rotBack 1.6s ease-in-out infinite}
+@keyframes rotBack{0%,30%{transform:rotate(90deg)}70%,100%{transform:rotate(0deg)}}
+html.landLock #rotWarn{display:flex}
+html.landLock body{overflow:hidden}
 </style>
 </head>
 <body>
+<div id="rotWarn"><div class="ic">📱</div><div>البرنامج شغال بالطول بس</div><div style="font-size:15px;font-weight:400">رجّع الموبايل وضع عمودي</div></div>
 <div class="wrap">
   <header class="top">
     <div class="brand"><h1>جرد <span id="brName">الفروع</span></h1><span class="sub" id="stDate"></span></div>
@@ -1704,6 +1710,17 @@ function lastItemUi(e){ var b=$("btnLastItem"); if(!b) return; LAST_REF=e?e.r:nu
 $("btnLastItem").onclick=function(){ if(!LAST_REF||!S.col) return; $("sugg").hidden=true; scanEl.value=""; if(CAM.on) CAM.cool=Date.now()+1500;
   openProduct({ref:LAST_REF,found:true,how:"ref",raw:""}); var pc=$("prodCard"); if(pc&&!pc.hidden) pc.scrollIntoView({block:"nearest",behavior:"smooth"});
   setTimeout(function(){ var x=$("inExp")||$("inQty"); if(x){ x.focus(); if(x.select) x.select() } },60) };
+
+/* ---------- البرنامج بالطول بس: قفل الدوران لو الجهاز بيسمح، وإلا شاشة «رجّع الموبايل عمودي» ---------- */
+(function(){
+  function phone(){ var w=Math.min(screen.width||0,screen.height||0); return w>0&&w<600&&(!window.matchMedia||matchMedia("(pointer:coarse)").matches) }
+  function land(){ var o=screen.orientation&&screen.orientation.type; if(o) return o.indexOf("landscape")===0; if(typeof window.orientation==="number") return Math.abs(window.orientation)===90; return false }
+  function chk(){ document.documentElement.classList.toggle("landLock",phone()&&land()) }
+  function lock(){ try{ if(screen.orientation&&screen.orientation.lock) screen.orientation.lock("portrait").catch(function(){}) }catch(e){} }
+  lock(); document.addEventListener("click",lock,{once:true}); chk();
+  try{ screen.orientation&&screen.orientation.addEventListener("change",chk) }catch(e){}
+  window.addEventListener("orientationchange",function(){ setTimeout(chk,60) }); window.addEventListener("resize",chk);
+})();
 })();
 </script>
 <script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});</script>
