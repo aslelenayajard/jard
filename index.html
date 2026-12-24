@@ -512,13 +512,13 @@ async function loadMaster(ver){
   try{ localStorage.removeItem("inv.master"); if(!saved) localStorage.setItem("inv.master",JSON.stringify({day:day,ver:ver,m:m})) }catch(e){}
   return m;
 }
-var MULTI={};
+var MULTI={}, BARC={};
 function buildData(stock,m){
   STOCK={}; PROD={}; CODES={};
   m.prods.forEach(function(p){ PROD[p[0]]={ref:p[0],name:p[1],price:p[2]||0,cost:p[3]||0,tax:p[4]==null||p[4]===""?15:+p[4],jname:p[5]||p[1],juleb:p[6]===0||p[6]==="0"?false:true} });
   stock.forEach(function(r){ var s=STOCK[r[0]]||(STOCK[r[0]]={ref:r[0],name:r[1],price:r[7]||0,qty:0,batches:[]}); s.qty+=r[6]; s.batches.push({b:r[4],e:r[5],q:r[6]}); if(!s.price) s.price=r[7]||0;
     [r[2],r[3]].forEach(function(c){ var k=keyOf(c); if(k&&!CODES[k]) CODES[k]=r[0] }) });
-  MULTI={}; m.codes.forEach(function(c){ var k=keyOf(c[0]); if(!k) return; if(!CODES[k]) CODES[k]=c[1]; else if(CODES[k]!==c[1]){ var L=MULTI[k]||(MULTI[k]=[CODES[k]]); if(L.indexOf(c[1])<0) L.push(c[1]) } });
+  BARC={}; MULTI={}; m.codes.forEach(function(c){ if(c[1]&&!BARC[c[1]]&&c[0]) BARC[c[1]]=String(c[0]); var k=keyOf(c[0]); if(!k) return; if(!CODES[k]) CODES[k]=c[1]; else if(CODES[k]!==c[1]){ var L=MULTI[k]||(MULTI[k]=[CODES[k]]); if(L.indexOf(c[1])<0) L.push(c[1]) } });
   LOTS={}; (m.lots||[]).forEach(function(l){ var st=STOCK[l[0]], u=String(l[1]).toUpperCase();
     if(st&&st.batches.some(function(x){return String(x.b).toUpperCase()===u})) return;
     var a=LOTS[l[0]]||(LOTS[l[0]]=[]); if(!a.some(function(x){return x.b.toUpperCase()===u})) a.push({b:l[1],e:l[2]}) });
@@ -920,7 +920,7 @@ async function renderPdf(title,meta,head,body,foot){
   var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف"), per=30, pages=[]; for(var i=0;i<Math.max(body.length,1);i+=per) pages.push(body.slice(i,i+per));
   var pdf=new window.jspdf.jsPDF({unit:"pt",format:"a4"});
   for(var p=0;p<pages.length;p++){
-    stage.innerHTML='<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pages[p].map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+esc(x)+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>';
+    stage.innerHTML='<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pages[p].map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>';
     var cv=await html2canvas(stage.firstChild,{scale:2,backgroundColor:"#ffffff",scrollX:0,scrollY:0});
     if(p>0) pdf.addPage(); pdf.addImage(cv.toDataURL("image/jpeg",0.92),"JPEG",0,0,595.28,841.89);
   }
@@ -929,7 +929,7 @@ async function renderPdf(title,meta,head,body,foot){
 async function exportColPdf(n,msgEl){
   var c=S.cols[n]||{}; setMsg(msgEl,"info","بيجهز الـ PDF…");
   var rows=colRows(n), tq=rows.reduce(function(s,r){return s+r.q},0), tv=rows.reduce(function(s,r){return s+r.q*r.price},0);
-  try{ var buf=await renderPdf("فرع "+brn()+" — تقرير عمود "+n,"الصيدلي: "+esc(c.holder||"")+" · التاريخ: "+today()+" · "+rows.length+" سطر · كل سطر زي ما اتجرد وبنفس الترتيب",["م","الكود","اسم الصنف","التشغيلة","الصلاحية","الكمية","سعر الوحدة شامل الضريبة","الإجمالي"],rows.map(function(r,i){return [i+1,r.ref||r.code,r.name,r.b,dmy(r.e),qf(r.q),fmt(r.price,2),fmt(r.q*r.price,2)]}),"الإجمالي: "+qf(tq)+" قطعة · "+fmt(tv,2)+" ريال (بسعر البيع شامل الضريبة)");
+  try{ var buf=await renderPdf("فرع "+brn()+" — تقرير عمود "+n,"الصيدلي: "+esc(c.holder||"")+" · التاريخ: "+today()+" · "+rows.length+" سطر · كل سطر زي ما اتجرد وبنفس الترتيب",["م","الكود","اسم الصنف","التشغيلة","الصلاحية","الكمية","سعر الوحدة شامل الضريبة","الإجمالي"],rows.map(function(r,i){ var bc=r.ref?(BARC[r.ref]||r.code||""):""; return [i+1,{html:'<span class="mono">'+esc(r.ref||r.code)+'</span>'+(bc&&bc!==r.ref?'<br><span class="mono" style="font-size:9.5px;color:#444">'+esc(bc)+'</span>':"")},r.name,r.b,dmy(r.e),qf(r.q),fmt(r.price,2),fmt(r.q*r.price,2)]}),"الإجمالي: "+qf(tq)+" قطعة · "+fmt(tv,2)+" ريال (بسعر البيع شامل الضريبة)");
     saveFile("جرد "+brn()+" - عمود "+n+".pdf",buf,"application/pdf",msgEl); if(!(c.flags&&c.flags[0])) setColFlag(n,0,true) }catch(e){ setMsg(msgEl,"bad","مقدرتش أعمل الـ PDF.") }
 }
 $("btnFinalX").onclick=function(){
@@ -965,7 +965,7 @@ $("btnFinalX").onclick=function(){
 $("btnFinalP").onclick=async function(){
   var A=aggregate(true); setMsg("repMsg","info","بيجهز الـ PDF…");
   var rows=A.rows.filter(function(r){return r.d!==0}).sort(function(a,b){return a.v-b.v}), negV=0, posV=0; rows.forEach(function(r){ if(r.v<0)negV+=r.v; else posV+=r.v });
-  try{ var buf=await renderPdf("فرع "+brn()+" — تقرير الفروق","التاريخ: "+today()+" · رصيد "+(S.branch.stockDate||"")+" · "+rows.length+" صنف",["الكود","اسم الصنف","النظام","الفعلي","الفرق","سعر الوحدة شامل الضريبة","إجمالي الفرق"],rows.map(function(r){return [r.ref,r.name+(!r.inStock?" (مش في الرصيد)":"")+(r.uncounted?" (ما اتجردش)":""),qf(r.sys),qf(r.cnt),qf(r.d),fmt(r.price,2),fmt(r.v,2)]}),"العجز: "+fmt(-negV,2)+(A.unc?" (منه "+fmt(-A.uncV,2)+" لأصناف ما اتجردتش)":"")+" · الزيادة: "+fmt(posV,2)+" · الصافي: "+fmt(negV+posV,2)+" ريال (بسعر البيع شامل الضريبة)");
+  try{ var buf=await renderPdf("فرع "+brn()+" — تقرير الفروق","التاريخ: "+today()+" · رصيد "+(S.branch.stockDate||"")+" · "+rows.length+" صنف",["الكود","اسم الصنف","النظام","الفعلي","الفرق","سعر الوحدة شامل الضريبة","إجمالي الفرق"],rows.map(function(r){ var bc=BARC[r.ref]||""; return [{html:'<span class="mono">'+esc(r.ref)+'</span>'+(bc&&bc!==r.ref?'<br><span class="mono" style="font-size:9.5px;color:#444">'+esc(bc)+'</span>':"")},r.name+(!r.inStock?" (مش في الرصيد)":"")+(r.uncounted?" (ما اتجردش)":""),qf(r.sys),qf(r.cnt),qf(r.d),fmt(r.price,2),fmt(r.v,2)]}),"العجز: "+fmt(-negV,2)+(A.unc?" (منه "+fmt(-A.uncV,2)+" لأصناف ما اتجردتش)":"")+" · الزيادة: "+fmt(posV,2)+" · الصافي: "+fmt(negV+posV,2)+" ريال (بسعر البيع شامل الضريبة)");
     saveFile("جرد "+brn()+" - الفروق "+today()+".pdf",buf,"application/pdf","repMsg") }catch(e){ setMsg("repMsg","bad","مقدرتش أعمل الـ PDF.") }
 };
 
