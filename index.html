@@ -157,7 +157,7 @@ html.landLock body{overflow:hidden}
     <div class="panel" id="setupPanel">
       <h2>اختار العمود</h2>
       <div class="row">
-        <label class="f" style="flex:0 1 160px">رقم العمود<input type="number" id="inCol" min="1" max="300" placeholder="1 – 300" inputmode="numeric"></label>
+        <label class="f" style="flex:0 1 160px">رقم العمود<input type="number" id="inCol" min="1" max="350" placeholder="1 – 350" inputmode="numeric"></label>
         <button class="btn" id="btnStart">ابدأ العمود</button>
       </div>
       <div id="setupMsg"></div>
@@ -209,7 +209,7 @@ html.landLock body{overflow:hidden}
   <section id="tab-edit" hidden class="panel">
     <h2>تعديل التشغيلة والصلاحية والكمية</h2>
     <div class="row">
-      <label class="f" style="flex:0 1 130px">رقم العمود<input type="number" id="edCol" min="1" max="300" inputmode="numeric" placeholder="1 – 300"></label>
+      <label class="f" style="flex:0 1 130px">رقم العمود<input type="number" id="edCol" min="1" max="350" inputmode="numeric" placeholder="1 – 350"></label>
       <button class="btn" id="edShow">عرض</button>
       <label class="f" style="flex:1 1 220px">الصنف<select id="edProd"><option value="">كل الأصناف</option></select></label>
       <label class="f" style="flex:1 1 200px">بحث بالاسم أو الكود أو التشغيلة<input type="text" id="edQ" autocomplete="off"></label>
@@ -224,7 +224,7 @@ html.landLock body{overflow:hidden}
     <div id="imBox" hidden class="card-prod">
       <div class="row" style="justify-content:space-between;align-items:center"><b>رفع إكسل العمود — بيحل محل سطور العمود القديمة</b><button class="btn ghost sm" id="imClose" type="button">قفل</button></div>
       <div class="row">
-        <label class="f" style="flex:0 1 120px">رقم العمود<input type="number" id="imCol" min="1" max="300" inputmode="numeric"></label>
+        <label class="f" style="flex:0 1 120px">رقم العمود<input type="number" id="imCol" min="1" max="350" inputmode="numeric"></label>
         <label class="f" style="flex:1 1 180px" id="imByWrap" hidden>الصيدلي اللي جرد<input type="text" id="imBy" autocomplete="off"></label>
         <label class="f" style="flex:1 1 220px">ملف إكسل العمود<input type="file" id="imFile" accept=".xlsx,.xls,.csv"></label>
       </div>
@@ -267,7 +267,7 @@ html.landLock body{overflow:hidden}
         <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">متابعة الجرد الافتتاحي</h2><span class="muted" id="odAt"></span></div>
         <div class="row" style="align-items:flex-end">
           <label class="f" style="flex:0 1 190px">القيمة المتوقعة للفرع (ريال)<input type="number" id="odTarget" inputmode="numeric" min="0" step="1000"></label>
-          <label class="f" style="flex:0 1 160px">عدد الأعمدة في الفرع<input type="number" id="odCols" inputmode="numeric" min="1" max="300"></label>
+          <label class="f" style="flex:0 1 160px">عدد الأعمدة في الفرع<input type="number" id="odCols" inputmode="numeric" min="1" max="350"></label>
         </div>
       </div>
       <div class="stats" id="odStats"></div>
@@ -387,7 +387,7 @@ html.landLock body{overflow:hidden}
 var $=function(id){return document.getElementById(id)};
 var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})};
 var fmt=function(n,d){ if(n==null||n==="")return ""; return Number(n).toLocaleString("en-US",{minimumFractionDigits:d||0,maximumFractionDigits:d||0}) };
-var MAXCOL=300;
+var MAXCOL=350;
 /* حالة الأعمدة: بتعرض لحد 100، ولو في أعمدة أكبر بتكمّل لحد أقرب 50 بعد آخر عمود اتستخدم */
 function gridTop(){ var mx=+S.col||0; Object.keys(S.cols||{}).forEach(function(k){ if(+k>mx) mx=+k }); (S.server||[]).concat(S.queue||[]).forEach(function(e){ if(+e.col>mx) mx=+e.col }); return MAXCOL }
 function okQty(q){ return q>0&&q<1000 }
