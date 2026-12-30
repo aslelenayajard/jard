@@ -221,6 +221,19 @@ html.landLock body{overflow:hidden}
       <button class="btn ghost sm" id="edAddOpen" hidden>+ إضافة صنف للعمود</button>
     </div>
     <div class="row" style="align-items:center;margin-top:6px"><button class="btn ghost sm" id="imOpen" type="button">📥 رفع إكسل العمود بعد التعديل</button></div>
+    <div class="row" style="align-items:center;margin-top:6px"><button class="btn ghost sm" id="x3Open" type="button">📟 رفع ملفات جهاز X3 (كل الأعمدة مرة واحدة)</button></div>
+    <div id="x3Box" hidden class="card-prod">
+      <div class="row" style="justify-content:space-between;align-items:center"><b>رفع ملفات X3 — كل ملف بيتحط في العمود المكتوب في اسمه (C008 - 511.csv = عمود 8، الصيدلي 511)</b><button class="btn ghost sm" id="x3Close" type="button">قفل</button></div>
+      <div class="row" style="align-items:center">
+        <label class="f" style="flex:1 1 260px">ملفات الأعمدة من فولدر Jard (تقدر تختارهم كلهم مرة واحدة)<input type="file" id="x3Files" accept=".csv" multiple></label>
+        <label class="chip" style="cursor:pointer"><input type="checkbox" id="x3Finish" checked> اقفل كل عمود بعد الرفع (خلص)</label>
+      </div>
+      <div id="x3Msg"></div>
+      <div id="x3Prev" hidden>
+        <div class="tablewrap" style="max-height:420px"><table><thead><tr><th>الملف</th><th>العمود</th><th>الصيدلي</th><th>السطور</th><th>الكمية</th><th>غير معرّف</th><th>اترفع قبل كده</th><th>في العمود دلوقتي</th></tr></thead><tbody id="x3Body"></tbody></table></div>
+        <div class="row" style="margin-top:8px"><button class="btn" id="x3Save" type="button">رفع الكل</button></div>
+      </div>
+    </div>
     <div id="imBox" hidden class="card-prod">
       <div class="row" style="justify-content:space-between;align-items:center"><b>رفع إكسل العمود — بيحل محل سطور العمود القديمة</b><button class="btn ghost sm" id="imClose" type="button">قفل</button></div>
       <div class="row">
@@ -331,6 +344,12 @@ html.landLock body{overflow:hidden}
   </section>
 
   <section id="tab-admin" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div class="panel">
+      <h2>ملف أصناف جهاز X3 (items.txt)</h2>
+      <div class="row"><button class="btn ghost" id="btnX3Items" type="button">⬇ تحميل items.txt</button></div>
+      <p class="hint">بيتعمل من أكواد الشركة اللي على البرنامج دلوقتي (كل الباركودات والأكود الداخلية، بالاسم الإنجليزي). انقله على جهاز X3 جنب JardX3.exe مكان القديم قبل الجرد.</p>
+      <div id="x3ItMsg"></div>
+    </div>
     <div class="panel">
       <h2>رفع رصيد فرع (يوم الجرد بعد قفل البيع)</h2>
       <div class="row">
@@ -1468,6 +1487,50 @@ $("imSave").onclick=async function(){ if(IM.mode==="replace") return imReplace(t
   this.disabled=false; IM.rows.forEach(function(r){ r.dup=true }); imRender(); await syncNow();
   setMsg("imMsg",left?"warn":"good",left?("اتحفظ على الجهاز، و"+left+" سطر لسه بيترفع (النت ضعيف)."):("اتسجل "+list.length+" سطر في عمود "+n+" باسم "+by+"."+($("imFinish").checked?" والعمود اتقفل (خلص).":"")));
   $("edCol").value=n; edGuard(edLoad) };
+/* ---------- ملفات جهاز Datalogic X3: كل ملف = عمود (C008 - 511.csv) ---------- */
+var X3={files:[]};
+$("x3Open").onclick=function(){ $("x3Box").hidden=false };
+$("x3Close").onclick=function(){ $("x3Box").hidden=true };
+function x3Render(){
+  $("x3Prev").hidden=!X3.files.length;
+  $("x3Body").innerHTML=X3.files.map(function(f){ var todo=f.rows.filter(function(r){return !r.dup}), unk=todo.filter(function(r){return r.unknown}).length, dup=f.rows.length-todo.length, cur=colEntries(f.n), c=S.cols[f.n]||{};
+    var others=cur.filter(function(e){return e.by!==f.by}).length;
+    return '<tr'+(c.lock?' style="opacity:.5"':'')+'><td class="mono" style="font-size:12px">'+esc(f.name)+'</td><td class="num"><b>'+f.n+'</b></td><td>'+esc(f.by)+'</td><td class="num">'+todo.length+'</td><td class="num">'+qf(todo.reduce(function(a,r){return a+r.q},0))+'</td><td class="num">'+(unk?'<span class="pill warn">'+unk+'</span>':'0')+'</td><td class="num">'+dup+'</td><td class="num">'+(cur.length?'<span class="pill '+(others?'warn':'')+'">'+cur.length+' سطر'+(others?' (جرد تاني)':'')+'</span>':'—')+(c.lock?' <span class="pill">مقفول</span>':'')+'</td></tr>' }).join("") }
+$("x3Files").onchange=async function(){ var fs=[].slice.call(this.files||[]), bad=[]; X3.files=[];
+  for(var i=0;i<fs.length;i++){ var f=fs[i], m=f.name.match(/^C0*(\d+)(?:\s*-\s*(.+?))?(?:\s*\(\d+\))?\.csv$/i);
+    if(!m||!(+m[1]>=1&&+m[1]<=MAXCOL)){ bad.push(f.name); continue }
+    var txt=await f.text(), fh=imHash(txt), rows=[];
+    txt.split(/\r?\n/).forEach(function(line){ if(!line.trim()) return; var c=imCsv(line); if(!c[0]||/^(barcode|code|الكود)$/i.test(c[0])) return;
+      var q=parseFloat(c[1])||0, ex=imDate(c[2]||"")||"", bt=String(c[3]||"").toUpperCase();
+      rows.push(imResolve(c[0],q,ex,rows.length,fh,bt)) });
+    X3.files.push({name:f.name,n:+m[1],by:(m[2]||"X3").trim(),rows:rows}) }
+  X3.files.sort(function(a,b){return a.n-b.n||a.by.localeCompare(b.by)});
+  var tot=X3.files.reduce(function(a,f){return a+f.rows.filter(function(r){return !r.dup}).length},0);
+  setMsg("x3Msg",X3.files.length?(bad.length?"warn":"info"):"bad",X3.files.length?("اتقرى "+X3.files.length+" ملف — "+tot+" سطر جديد."+(bad.length?" اتجاهل (الاسم مش C###): "+bad.join("، "):"")+" راجع الجدول وبعدين «رفع الكل»."):"مفيش ملفات بالاسم ده (C008 - 511.csv).");
+  x3Render() };
+$("x3Save").onclick=async function(){
+  var lock=X3.files.filter(function(f){return (S.cols[f.n]||{}).lock});
+  if(lock.length&&!this.dataset.sure){ this.dataset.sure="1"; setMsg("x3Msg","warn","الأعمدة دي مقفولة ومش هتترفع: "+lock.map(function(f){return f.n}).join("، ")+". دوس «رفع الكل» تاني للباقي."); return }
+  delete this.dataset.sure; this.disabled=true;
+  var t0=Date.now(), k=0, done=[], cols={};
+  X3.files.forEach(function(f){ if((S.cols[f.n]||{}).lock) return;
+    var list=f.rows.filter(function(r){return !r.dup&&okQty(r.q)}).map(function(r){ return {id:r.id,t:t0+(k++),col:f.n,by:f.by,device:"X3",r:r.unknown?null:r.ref,n:r.unknown?"غير معرّف":prodName(r.ref),b:String(r.b||"").toUpperCase(),e:r.e||"",q:r.q,src:r.unknown?"unknown":(r.src||"new"),code:r.code} });
+    list.forEach(function(e){ S.queue.push(e) }); if(list.length){ done.push(f); cols[f.n]=f.by } });
+  saveQueue(); setMsg("x3Msg","info","بيرفع "+k+" سطر…");
+  for(var g=0;g<120&&S.queue.some(function(e){return e.device==="X3"});g++){ await flushQueue(); await new Promise(function(ok){ setTimeout(ok,300) }) }
+  var left=S.queue.filter(function(e){return e.device==="X3"}).length;
+  if(!left&&$("x3Finish").checked){ for(var n in cols){ try{ await call("finishColumn",S.tok,+n,"X3",cols[n]) }catch(e){} } }
+  X3.files.forEach(function(f){ f.rows.forEach(function(r){ r.dup=true }) });
+  this.disabled=false; await syncNow(); x3Render();
+  setMsg("x3Msg",left?"warn":"good",left?("اتحفظ على الجهاز، و"+left+" سطر لسه بيترفع (النت ضعيف)."):("اترفع "+k+" سطر في "+done.length+" عمود: "+done.map(function(f){return f.n}).join("، ")+($("x3Finish").checked?" — والأعمدة اتقفلت (خلص).":""))) };
+$("btnX3Items").onclick=function(){
+  var asc=function(x){ return String(x||"").normalize("NFKD").replace(/[^\x20-\x7E]/g,"").replace(/\s+/g," ").trim() };
+  var nm=function(ref){ var p=PROD[ref]; return asc(p&&p.jname)||asc(prodName(ref))||ref };
+  var out=[], seen={};
+  Object.keys(PROD).forEach(function(ref){ var k=keyOf(ref); if(k&&!seen[k]){ seen[k]=1; out.push(k+"\t"+ref+"\t"+nm(ref)) } });
+  Object.keys(CODES).forEach(function(k){ if(seen[k]) return; seen[k]=1; out.push(k+"\t"+CODES[k]+"\t"+nm(CODES[k])) });
+  saveFile("items.txt",out.join("\r\n")+"\r\n","text/plain;charset=utf-8","x3ItMsg");
+  setMsg("x3ItMsg","good","اتحمّل items.txt — "+Object.keys(PROD).length+" صنف، "+out.length+" كود. انقله على الجهاز جنب JardX3.exe.") };
 /* ---------- Excel round-trip: download a column, edit it in Excel, upload it back in place of the old lines ---------- */
 function imAnyDate(v){
   if(v instanceof Date&&!isNaN(v)){ var d=new Date(v.getTime()+12*3600e3); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0") }
