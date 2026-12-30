@@ -345,6 +345,16 @@ html.landLock body{overflow:hidden}
 
   <section id="tab-admin" hidden style="display:flex;flex-direction:column;gap:14px">
     <div class="panel">
+      <h2>تصفير عمود (يرجع فاضي ومفتوح للكل)</h2>
+      <div id="ecWarn"></div>
+      <div class="row" style="align-items:flex-end">
+        <label class="f" style="max-width:140px">رقم العمود<input id="rcCol" inputmode="numeric"></label>
+        <button class="btn bad" id="btnResetCol" type="button">🗑 مسح كل سطور العمود وفتحه</button>
+      </div>
+      <p class="hint">بيمسح كل السطور اللي اتجردت في العمود ده في الفرع الحالي (بتفضل محفوظة في الشيت كـ«ممسوح» للرجوع)، ويرجّع العمود كأنه ما اتجردش: مش مقفول ومش «خلص». للإدارة بس.</p>
+      <div id="rcMsg"></div>
+    </div>
+    <div class="panel">
       <h2>ملف أصناف جهاز X3 (items.txt)</h2>
       <div class="row"><button class="btn ghost" id="btnX3Items" type="button">⬇ تحميل items.txt</button></div>
       <p class="hint">بيتعمل من أكواد الشركة اللي على البرنامج دلوقتي (كل الباركودات والأكود الداخلية، بالاسم الإنجليزي). انقله على جهاز X3 جنب JardX3.exe مكان القديم قبل الجرد.</p>
@@ -553,7 +563,7 @@ function prodPrice(ref){ return (STOCK[ref]&&STOCK[ref].price)||(PROD[ref]&&PROD
 function saveQueue(){ lsSet("inv.queue."+S.tok.branch, JSON.stringify(S.queue)) }
 async function syncNow(){
   try{
-    var r=await call("sync",S.tok,{row:S.syncRow||0,chg:S.syncChg||0}); S.cols=r.cols; S.branch.status=r.status;
+    var r=await call("sync",S.tok,{row:S.syncRow||0,chg:S.syncChg||0}); S.cols=r.cols; S.branch.status=r.status; setTimeout(function(){ try{ ecRender() }catch(e){} },0);
     if(r.rows){ /* incremental: only new lines + edits/deletes since the last sync */
       var mk=function(a){ return {t:a[0],col:a[1],by:a[2],r:a[3]||null,n:a[4]||(a[3]?prodName(a[3]):""),b:a[5],e:a[6],q:a[7],src:a[8],code:a[9],id:a[10]} };
       if(!r.inc) S.server=r.rows.map(mk);
@@ -642,7 +652,7 @@ function showTab(t){
   ["count","cols","edit","dash","reports","admin"].forEach(function(x){ $("tab-"+x).hidden=x!==t });
   render(); if(t==="count"&&S.col) setTimeout(function(){$("inScan").focus()},50) }
 function curTab(){ var b=document.querySelector('nav.tabs button[aria-selected="true"]'); return b?b.dataset.tab:"count" }
-function render(){ renderEntries(); var t=curTab(); if(t==="cols") renderCols(); if(t==="dash") renderDash(); if(t==="reports") renderReports() }
+function render(){ renderEntries(); var t=curTab(); if(t==="cols") renderCols(); if(t==="dash") renderDash(); if(t==="reports") renderReports(); if(t==="admin") try{ ecRender() }catch(e){} }
 function updateChips(){ $("chipCol").hidden=!S.col; $("chipCol").textContent=S.col?"عمود "+S.col:"" }
 
 /* ---------- columns ---------- */
@@ -1203,6 +1213,23 @@ $("btnSaveTh").onclick=async function(){ try{ await call("adminSaveThresholds",$
 $("btnLock").onclick=async function(){ var b=this; if(!b.dataset.armed){ b.dataset.armed="1"; b.textContent="متأكد؟ دوس تاني"; setTimeout(function(){ delete b.dataset.armed; lockLabel() },3000); return }
   delete b.dataset.armed; var to=S.branch.status==="مقفول"?"مفتوح":"مقفول";
   try{ await call("adminSetStatus",$("inPin").value.trim(),S.tok.branch,to); S.branch.status=to; lockLabel(); syncNow() }catch(e){ setMsg("ownerMsg","bad",errText(e)) } };
+/* ---------- تصفير عمود + تنبيه الأعمدة الفاضية (إدارة) ---------- */
+function emptyCols(){ var out=[]; Object.keys(S.cols||{}).forEach(function(k){ var c=S.cols[k], n=+k; if(!n) return; if(!colEntries(n).length) out.push({n:n,c:c}) }); return out.sort(function(a,b){return a.n-b.n}) }
+function ecRender(){ var el=$("ecWarn"); if(!el||$("tabAdmin").hidden) return; var L=emptyCols();
+  if(!L.length){ el.innerHTML='<div class="msg good">مفيش أعمدة متسجلة وهي فاضية.</div>'; return }
+  el.innerHTML='<div class="msg warn">في '+L.length+' عمود متسجل (مقفول/خلص/محجوز) ومفيهوش ولا سطر — بيبان للناس إنه اتجرد وهو فاضي:</div><div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">'+L.map(function(x){ var st=x.c.lock?"مقفول تعديل":(x.c.status||""); return '<button class="btn ghost sm" type="button" data-rc="'+x.n+'" title="'+esc((x.c.holder||"")+" "+st)+'">عمود '+x.n+' <span class="pill warn">'+esc(st)+'</span> ↺ فتح</button>' }).join("")+'</div>';
+  [].forEach.call(el.querySelectorAll("[data-rc]"),function(btn){ btn.onclick=function(){ $("rcCol").value=btn.dataset.rc; resetCol(+btn.dataset.rc,btn) } }) }
+async function resetCol(n,btn){
+  if(!(n>=1&&n<=MAXCOL)){ setMsg("rcMsg","bad","اكتب رقم عمود صح."); return }
+  var lines=colEntries(n).length;
+  if(!btn.dataset.armed){ btn.dataset.armed="1"; var old=btn.innerHTML; btn.textContent="متأكد؟ هيتمسح "+lines+" سطر من عمود "+n+" — دوس تاني"; setTimeout(function(){ delete btn.dataset.armed; btn.innerHTML=old },4000); return }
+  delete btn.dataset.armed; btn.disabled=true;
+  try{ var r=await call("adminResetColumn",S.tok,$("inPin").value.trim(),n,S.name||"");
+    S.queue=S.queue.filter(function(e){ return e.col!==n }); saveQueue();
+    await syncNow(); setMsg("rcMsg","good","عمود "+n+" اتصفّر: اتمسح "+r.lines+" سطر ("+qf(r.qty)+" قطعة) ورجع مفتوح فاضي."); }
+  catch(e){ setMsg("rcMsg","bad","ما اتصفّرش: "+errText(e)) }
+  btn.disabled=false; $("btnResetCol").textContent="🗑 مسح كل سطور العمود وفتحه"; ecRender() }
+$("btnResetCol").onclick=function(){ resetCol(+$("rcCol").value,this) };
 function lockLabel(){ $("btnLock").textContent=S.branch&&S.branch.status==="مقفول"?"فتح جرد الفرع":"قفل جرد الفرع" }
 $("btnSummary").onclick=async function(){
   $("sumBody").innerHTML='<tr><td colspan="10" class="muted">بيحسب…</td></tr>';
