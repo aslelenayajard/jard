@@ -345,6 +345,15 @@ html.landLock body{overflow:hidden}
 
   <section id="tab-admin" hidden style="display:flex;flex-direction:column;gap:14px">
     <div class="panel">
+      <h2>🖨 طباعة الأعمدة اللي خلصت</h2>
+      <div id="bpInfo"></div>
+      <div class="row" style="align-items:center">
+        <button class="btn" id="btnBatchPrint" type="button">🖨 اطبع كل اللي خلص ولسه ما اتطبعش</button>
+      </div>
+      <p class="hint">بيجمع كل عمود حالته «خلص» ومش متعلّم «تم الطباعة» (بنفس شكل PDF العمود، وكل عمود يبدأ في صفحة جديدة) ويفتح شاشة الطباعة على طول. لو عايز نسخة PDF اختار «Save as PDF» في شاشة الطباعة. بعدها الأعمدة دي بتتعلّم «تم الطباعة» ولونها بيتغير، فالدفعة الجاية بتطبع الجديد بس.</p>
+      <div id="bpMsg"></div>
+    </div>
+    <div class="panel">
       <h2>تصفير عمود (يرجع فاضي ومفتوح للكل)</h2>
       <div id="ecWarn"></div>
       <div class="row" style="align-items:flex-end">
@@ -563,7 +572,7 @@ function prodPrice(ref){ return (STOCK[ref]&&STOCK[ref].price)||(PROD[ref]&&PROD
 function saveQueue(){ lsSet("inv.queue."+S.tok.branch, JSON.stringify(S.queue)) }
 async function syncNow(){
   try{
-    var r=await call("sync",S.tok,{row:S.syncRow||0,chg:S.syncChg||0}); S.cols=r.cols; S.branch.status=r.status; setTimeout(function(){ try{ ecRender() }catch(e){} },0);
+    var r=await call("sync",S.tok,{row:S.syncRow||0,chg:S.syncChg||0}); S.cols=r.cols; S.branch.status=r.status; setTimeout(function(){ try{ ecRender(); bpRender() }catch(e){} },0);
     if(r.rows){ /* incremental: only new lines + edits/deletes since the last sync */
       var mk=function(a){ return {t:a[0],col:a[1],by:a[2],r:a[3]||null,n:a[4]||(a[3]?prodName(a[3]):""),b:a[5],e:a[6],q:a[7],src:a[8],code:a[9],id:a[10]} };
       if(!r.inc) S.server=r.rows.map(mk);
@@ -652,7 +661,7 @@ function showTab(t){
   ["count","cols","edit","dash","reports","admin"].forEach(function(x){ $("tab-"+x).hidden=x!==t });
   render(); if(t==="count"&&S.col) setTimeout(function(){$("inScan").focus()},50) }
 function curTab(){ var b=document.querySelector('nav.tabs button[aria-selected="true"]'); return b?b.dataset.tab:"count" }
-function render(){ renderEntries(); var t=curTab(); if(t==="cols") renderCols(); if(t==="dash") renderDash(); if(t==="reports") renderReports(); if(t==="admin") try{ ecRender() }catch(e){} }
+function render(){ renderEntries(); var t=curTab(); if(t==="cols") renderCols(); if(t==="dash") renderDash(); if(t==="reports") renderReports(); if(t==="admin") try{ ecRender(); bpRender() }catch(e){} }
 function updateChips(){ $("chipCol").hidden=!S.col; $("chipCol").textContent=S.col?"عمود "+S.col:"" }
 
 /* ---------- columns ---------- */
@@ -945,22 +954,50 @@ function exportColXlsx(n,msgEl){
   XLSX.utils.book_append_sheet(wb,sheet(det,[18,16,12,50,16,12,8,40]),"التفاصيل");
   saveFile("جرد "+brn()+" - عمود "+n+".xlsx",xbytes(wb),XMIME,msgEl);
 }
-async function renderPdf(title,meta,head,body,foot){
+async function renderPdf(title,meta,head,body,foot,into){
   var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف"), per=30, pages=[]; for(var i=0;i<Math.max(body.length,1);i+=per) pages.push(body.slice(i,i+per));
-  var pdf=new window.jspdf.jsPDF({unit:"pt",format:"a4"});
+  var pdf=into||new window.jspdf.jsPDF({unit:"pt",format:"a4"}), started=!!(into&&into.__used); if(into) into.__used=true;
   for(var p=0;p<pages.length;p++){
     stage.innerHTML='<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pages[p].map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>';
     var cv=await html2canvas(stage.firstChild,{scale:2,backgroundColor:"#ffffff",scrollX:0,scrollY:0});
-    if(p>0) pdf.addPage(); pdf.addImage(cv.toDataURL("image/jpeg",0.92),"JPEG",0,0,595.28,841.89);
+    if(p>0||started) pdf.addPage(); pdf.addImage(cv.toDataURL("image/jpeg",0.92),"JPEG",0,0,595.28,841.89);
   }
-  stage.innerHTML=""; return pdf.output("arraybuffer");
+  stage.innerHTML=""; return into?null:pdf.output("arraybuffer");
 }
+function colPdfArgs(n){
+  var c=S.cols[n]||{}, rows=colRows(n), tq=rows.reduce(function(s,r){return s+r.q},0), tv=rows.reduce(function(s,r){return s+r.q*r.price},0);
+  return ["فرع "+brn()+" — تقرير عمود "+n,"الصيدلي: "+esc(c.holder||"")+" · التاريخ: "+today()+" · "+rows.length+" سطر · كل سطر زي ما اتجرد وبنفس الترتيب",["م","الباركود / الكود","اسم الصنف","التشغيلة","الصلاحية","الكمية","سعر الوحدة","الإجمالي"],rows.map(function(r,i){ var bc=r.ref?(BARC[r.ref]||r.code||""):""; return [i+1,{html:(bc&&bc!==r.ref?'<div class="mono" style="font-size:15px;font-weight:700;letter-spacing:.5px;color:#000">'+esc(bc)+'</div>':'')+'<div class="mono" style="font-size:8.5px;color:#666">'+esc(r.ref||r.code)+'</div>'},r.name,r.b,dmy(r.e),qf(r.q),fmt(r.price,2),fmt(r.q*r.price,2)]}),"الإجمالي: "+qf(tq)+" قطعة · "+fmt(tv,2)+" ريال (بسعر البيع شامل الضريبة)"] }
 async function exportColPdf(n,msgEl){
   var c=S.cols[n]||{}; setMsg(msgEl,"info","بيجهز الـ PDF…");
-  var rows=colRows(n), tq=rows.reduce(function(s,r){return s+r.q},0), tv=rows.reduce(function(s,r){return s+r.q*r.price},0);
-  try{ var buf=await renderPdf("فرع "+brn()+" — تقرير عمود "+n,"الصيدلي: "+esc(c.holder||"")+" · التاريخ: "+today()+" · "+rows.length+" سطر · كل سطر زي ما اتجرد وبنفس الترتيب",["م","الباركود / الكود","اسم الصنف","التشغيلة","الصلاحية","الكمية","سعر الوحدة","الإجمالي"],rows.map(function(r,i){ var bc=r.ref?(BARC[r.ref]||r.code||""):""; return [i+1,{html:(bc&&bc!==r.ref?'<div class="mono" style="font-size:15px;font-weight:700;letter-spacing:.5px;color:#000">'+esc(bc)+'</div>':'')+'<div class="mono" style="font-size:8.5px;color:#666">'+esc(r.ref||r.code)+'</div>'},r.name,r.b,dmy(r.e),qf(r.q),fmt(r.price,2),fmt(r.q*r.price,2)]}),"الإجمالي: "+qf(tq)+" قطعة · "+fmt(tv,2)+" ريال (بسعر البيع شامل الضريبة)");
+  try{ var buf=await renderPdf.apply(null,colPdfArgs(n));
     saveFile("جرد "+brn()+" - عمود "+n+".pdf",buf,"application/pdf",msgEl); if(!(c.flags&&c.flags[0])) setColFlag(n,0,true) }catch(e){ setMsg(msgEl,"bad","مقدرتش أعمل الـ PDF.") }
 }
+/* ---------- طباعة كل الأعمدة اللي خلصت ولسه ما اتطبعتش (إدارة) ---------- */
+function toPrintCols(){ var L=[]; for(var n=1;n<=MAXCOL;n++){ var c=S.cols[n]; if(c&&c.status==="خلص"&&!(c.flags&&c.flags[0])&&colEntries(n).length) L.push(n) } return L }
+function bpRender(){ var el=$("bpInfo"); if(!el) return; var L=toPrintCols();
+  el.innerHTML=L.length?'<div class="msg warn"><b>'+L.length+'</b> عمود خلص ولسه ما اتطبعش: '+L.join("، ")+'</div>':'<div class="msg good">كل الأعمدة اللي خلصت اتطبعت.</div>';
+  $("btnBatchPrint").disabled=!L.length }
+function colPrintHtml(title,meta,head,body,foot){
+  var wi=head.indexOf("اسم الصنف"), per=30, pages=[]; for(var i=0;i<Math.max(body.length,1);i+=per) pages.push(body.slice(i,i+per));
+  return pages.map(function(pg,p){ return '<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pg.map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>' }).join("") }
+$("btnBatchPrint").onclick=async function(){
+  var L=toPrintCols(); if(!L.length){ bpRender(); return }
+  var btn=this; btn.disabled=true;
+  try{
+    setMsg("bpMsg","info","بيجهز "+L.length+" عمود للطباعة…");
+    var html=L.map(function(n){ return colPrintHtml.apply(null,colPdfArgs(n)) }).join("");
+    var doc='<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>طباعة '+esc(brn())+'</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap"><style>@page{size:A4;margin:0}html,body{margin:0;background:#fff;color:#111;direction:rtl;font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pg{width:210mm;min-height:296mm;padding:26px 30px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}h1{font-size:20px;margin:0}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#e9efe9;text-align:right}td,th{border-bottom:1px solid #ccd;padding:2px 6px;text-align:right;white-space:nowrap}.mono{font-family:"IBM Plex Mono",monospace}.mono[style*="15px"]{font-size:13.5px!important}.pg{min-height:0}tr{page-break-inside:avoid;break-inside:avoid}</style></head><body>'+html+'</body></html>';
+    var old=$("bpFrame"); if(old) old.remove();
+    var fr=document.createElement("iframe"); fr.id="bpFrame"; fr.style.cssText="position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; document.body.appendChild(fr);
+    await new Promise(function(ok){ fr.onload=ok; fr.srcdoc=doc; setTimeout(ok,8000) });
+    try{ await fr.contentDocument.fonts.ready }catch(e){}
+    await new Promise(function(ok){ setTimeout(ok,300) });
+    fr.contentWindow.focus(); fr.contentWindow.print();
+    setMsg("bpMsg","info","بيعلّم الأعمدة «تم الطباعة»…");
+    for(var k=0;k<L.length;k++){ try{ await setColFlag(L[k],0,true) }catch(e){} }
+    setMsg("bpMsg","good","اتبعت "+L.length+" عمود للطباعة ("+L.join("، ")+") واتعلّموا «تم الطباعة». الدفعة الجاية هتطبع الجديد بس.");
+  }catch(e){ setMsg("bpMsg","bad","مقدرتش أجهز الطباعة: "+errText(e)) }
+  btn.disabled=false; bpRender() };
 $("btnFinalX").onclick=function(){
   var A=aggregate(true), wb=book();
   var det=[["عمود","الصيدلي","الوقت","كود الصنف","اسم الصنف","التشغيلة","الصلاحية","الكمية","المصدر","الكود الممسوح"]];
