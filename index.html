@@ -350,7 +350,7 @@ html.landLock body{overflow:hidden}
       <div class="row" style="align-items:center">
         <button class="btn" id="btnBatchPrint" type="button">🖨 اطبع كل اللي خلص ولسه ما اتطبعش</button>
       </div>
-      <p class="hint">بيجمع كل عمود حالته «خلص» ومش متعلّم «تم الطباعة» بنفس شكل PDF العمود بالظبط (الترويسة ورقم الصفحة في كل ورقة، 30 سطر في الصفحة، وكل عمود يبدأ في ورقة جديدة) ويفتح شاشة الطباعة على طول. لو عايز نسخة PDF اختار «Save as PDF» في شاشة الطباعة. بعدها الأعمدة دي بتتعلّم «تم الطباعة» ولونها بيتغير، فالدفعة الجاية بتطبع الجديد بس.</p>
+      <p class="hint">بيجمع كل عمود حالته «خلص» ومش متعلّم «تم الطباعة» بنفس شكل PDF العمود بالظبط (الترويسة ورقم الصفحة في كل ورقة، لحد 30 سطر في الورقة حسب طول الأسماء، وكل عمود يبدأ في ورقة جديدة) ويفتح شاشة الطباعة على طول. لو عايز نسخة PDF اختار «Save as PDF» في شاشة الطباعة. بعدها الأعمدة دي بتتعلّم «تم الطباعة» ولونها بيتغير، فالدفعة الجاية بتطبع الجديد بس.</p>
       <div id="bpMsg"></div>
     </div>
     <div class="panel">
@@ -954,8 +954,21 @@ function exportColXlsx(n,msgEl){
   XLSX.utils.book_append_sheet(wb,sheet(det,[18,16,12,50,16,12,8,40]),"التفاصيل");
   saveFile("جرد "+brn()+" - عمود "+n+".xlsx",xbytes(wb),XMIME,msgEl);
 }
+/* split rows into A4 pages by their real height (long names wrap to 2-3 lines), max 30 rows a page */
+function pdfRowHtml(r,wi){ return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>" }
+function pdfPaginate(title,meta,head,body,foot){
+  var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف");
+  if(!body.length) return [[]];
+  stage.innerHTML='<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة 99 من 99</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+body.map(function(r){return pdfRowHtml(r,wi)}).join("")+'</tbody></table><div style="font-size:12px;font-weight:600;margin-top:8px">'+(foot||"&nbsp;")+'</div></div>';
+  var pg=stage.firstChild, tb=pg.querySelector("tbody"), trs=tb.children, th=pg.querySelector("thead").getBoundingClientRect(), top=pg.getBoundingClientRect().top;
+  var avail=1123-40-(th.bottom-top)-6, footH=40, pages=[], cur=[], used=0;
+  for(var i=0;i<trs.length;i++){ var h=trs[i].getBoundingClientRect().height;
+    if(cur.length&&(used+h>avail||cur.length>=30)){ pages.push(cur); cur=[]; used=0 }
+    cur.push(body[i]); used+=h }
+  if(cur.length){ if(used+footH>avail&&cur.length>1){ var last=cur.pop(); pages.push(cur); cur=[last] } pages.push(cur) }
+  stage.innerHTML=""; return pages }
 async function renderPdf(title,meta,head,body,foot,into){
-  var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف"), per=30, pages=[]; for(var i=0;i<Math.max(body.length,1);i+=per) pages.push(body.slice(i,i+per));
+  var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف"), pages=pdfPaginate(title,meta,head,body,foot);
   var pdf=into||new window.jspdf.jsPDF({unit:"pt",format:"a4"}), started=!!(into&&into.__used); if(into) into.__used=true;
   for(var p=0;p<pages.length;p++){
     stage.innerHTML='<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pages[p].map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>';
@@ -979,7 +992,7 @@ function bpRender(){ var el=$("bpInfo"); if(!el) return; var L=toPrintCols();
   $("btnBatchPrint").disabled=!L.length }
 /* print columns exactly like their PDF: every page rendered the same way (header + page x of y on each page), then printed as images */
 async function colPageImages(title,meta,head,body,foot,onPage){
-  var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف"), per=30, pages=[], out=[]; for(var i=0;i<Math.max(body.length,1);i+=per) pages.push(body.slice(i,i+per));
+  var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف"), pages=pdfPaginate(title,meta,head,body,foot), out=[];
   for(var p=0;p<pages.length;p++){
     stage.innerHTML='<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pages[p].map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>';
     var cv=await html2canvas(stage.firstChild,{scale:1.6,backgroundColor:"#ffffff",scrollX:0,scrollY:0});
