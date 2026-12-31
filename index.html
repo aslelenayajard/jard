@@ -350,7 +350,7 @@ html.landLock body{overflow:hidden}
       <div class="row" style="align-items:center">
         <button class="btn" id="btnBatchPrint" type="button">🖨 اطبع كل اللي خلص ولسه ما اتطبعش</button>
       </div>
-      <p class="hint">بيجمع كل عمود حالته «خلص» ومش متعلّم «تم الطباعة» (بنفس شكل PDF العمود، وكل عمود يبدأ في صفحة جديدة) ويفتح شاشة الطباعة على طول. لو عايز نسخة PDF اختار «Save as PDF» في شاشة الطباعة. بعدها الأعمدة دي بتتعلّم «تم الطباعة» ولونها بيتغير، فالدفعة الجاية بتطبع الجديد بس.</p>
+      <p class="hint">بيجمع كل عمود حالته «خلص» ومش متعلّم «تم الطباعة» بنفس شكل PDF العمود بالظبط (الترويسة ورقم الصفحة في كل ورقة، 30 سطر في الصفحة، وكل عمود يبدأ في ورقة جديدة) ويفتح شاشة الطباعة على طول. لو عايز نسخة PDF اختار «Save as PDF» في شاشة الطباعة. بعدها الأعمدة دي بتتعلّم «تم الطباعة» ولونها بيتغير، فالدفعة الجاية بتطبع الجديد بس.</p>
       <div id="bpMsg"></div>
     </div>
     <div class="panel">
@@ -977,25 +977,34 @@ function toPrintCols(){ var L=[]; for(var n=1;n<=MAXCOL;n++){ var c=S.cols[n]; i
 function bpRender(){ var el=$("bpInfo"); if(!el) return; var L=toPrintCols();
   el.innerHTML=L.length?'<div class="msg warn"><b>'+L.length+'</b> عمود خلص ولسه ما اتطبعش: '+L.join("، ")+'</div>':'<div class="msg good">كل الأعمدة اللي خلصت اتطبعت.</div>';
   $("btnBatchPrint").disabled=!L.length }
-function colPrintHtml(title,meta,head,body,foot){
-  var wi=head.indexOf("اسم الصنف"), per=30, pages=[]; for(var i=0;i<Math.max(body.length,1);i+=per) pages.push(body.slice(i,i+per));
-  return pages.map(function(pg,p){ return '<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pg.map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>' }).join("") }
+/* print columns exactly like their PDF: every page rendered the same way (header + page x of y on each page), then printed as images */
+async function colPageImages(title,meta,head,body,foot,onPage){
+  var stage=$("pdfStage"), wi=head.indexOf("اسم الصنف"), per=30, pages=[], out=[]; for(var i=0;i<Math.max(body.length,1);i+=per) pages.push(body.slice(i,i+per));
+  for(var p=0;p<pages.length;p++){
+    stage.innerHTML='<div class="pg"><div style="display:flex;justify-content:space-between;align-items:baseline"><h1>'+esc(title)+'</h1><span style="font-size:11px;color:#555">صفحة '+(p+1)+' من '+pages.length+'</span></div><div style="font-size:12px;color:#333">'+meta+'</div><table><thead><tr>'+head.map(function(h){return "<th>"+esc(h)+"</th>"}).join("")+'</tr></thead><tbody>'+pages[p].map(function(r){return "<tr>"+r.map(function(x,j){return '<td style="'+(j===wi?"white-space:normal;max-width:300px":"")+'">'+(x&&x.html!=null?x.html:esc(x))+"</td>"}).join("")+"</tr>"}).join("")+'</tbody></table>'+(p===pages.length-1&&foot?'<div style="font-size:12px;font-weight:600;margin-top:8px">'+foot+'</div>':'')+'</div>';
+    var cv=await html2canvas(stage.firstChild,{scale:1.6,backgroundColor:"#ffffff",scrollX:0,scrollY:0});
+    out.push(cv.toDataURL("image/jpeg",0.85)); cv.width=cv.height=0; if(onPage) onPage(p+1,pages.length);
+  }
+  stage.innerHTML=""; return out }
+async function printCols(L,msgEl){
+  var imgs=[];
+  for(var i=0;i<L.length;i++){ var a=colPdfArgs(L[i]); a.push(function(p,t){ setMsg(msgEl,"info","بيجهز عمود "+L[i]+" — صفحة "+p+" من "+t+(L.length>1?" (عمود "+(i+1)+" من "+L.length+")":"")+"…") }); imgs=imgs.concat(await colPageImages.apply(null,a)) }
+  var doc='<!DOCTYPE html><html><head><meta charset="utf-8"><title>طباعة '+esc(brn())+'</title><style>@page{size:A4;margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;width:210mm;height:297mm;object-fit:contain;object-position:top center;page-break-after:always;break-after:page}img:last-child{page-break-after:auto;break-after:auto}</style></head><body>'+imgs.map(function(u){return '<img src="'+u+'">'}).join("")+'</body></html>';
+  var old=$("bpFrame"); if(old) old.remove();
+  var fr=document.createElement("iframe"); fr.id="bpFrame"; fr.style.cssText="position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; document.body.appendChild(fr);
+  await new Promise(function(ok){ fr.onload=ok; fr.srcdoc=doc; setTimeout(ok,15000) });
+  await Promise.all([].map.call(fr.contentDocument.images,function(im){ return im.complete?0:new Promise(function(ok){ im.onload=im.onerror=ok }) }));
+  await new Promise(function(ok){ setTimeout(ok,300) });
+  fr.contentWindow.focus(); fr.contentWindow.print();
+  return imgs.length }
 $("btnBatchPrint").onclick=async function(){
   var L=toPrintCols(); if(!L.length){ bpRender(); return }
   var btn=this; btn.disabled=true;
   try{
-    setMsg("bpMsg","info","بيجهز "+L.length+" عمود للطباعة…");
-    var html=L.map(function(n){ return colPrintHtml.apply(null,colPdfArgs(n)) }).join("");
-    var doc='<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>طباعة '+esc(brn())+'</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap"><style>@page{size:A4;margin:0}html,body{margin:0;background:#fff;color:#111;direction:rtl;font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pg{width:210mm;min-height:296mm;padding:26px 30px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}h1{font-size:20px;margin:0}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#e9efe9;text-align:right}td,th{border-bottom:1px solid #ccd;padding:2px 6px;text-align:right;white-space:nowrap}.mono{font-family:"IBM Plex Mono",monospace}.mono[style*="15px"]{font-size:13.5px!important}.pg{min-height:0}tr{page-break-inside:avoid;break-inside:avoid}</style></head><body>'+html+'</body></html>';
-    var old=$("bpFrame"); if(old) old.remove();
-    var fr=document.createElement("iframe"); fr.id="bpFrame"; fr.style.cssText="position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; document.body.appendChild(fr);
-    await new Promise(function(ok){ fr.onload=ok; fr.srcdoc=doc; setTimeout(ok,8000) });
-    try{ await fr.contentDocument.fonts.ready }catch(e){}
-    await new Promise(function(ok){ setTimeout(ok,300) });
-    fr.contentWindow.focus(); fr.contentWindow.print();
+    var np=await printCols(L,"bpMsg");
     setMsg("bpMsg","info","بيعلّم الأعمدة «تم الطباعة»…");
     for(var k=0;k<L.length;k++){ try{ await setColFlag(L[k],0,true) }catch(e){} }
-    setMsg("bpMsg","good","اتبعت "+L.length+" عمود للطباعة ("+L.join("، ")+") واتعلّموا «تم الطباعة». الدفعة الجاية هتطبع الجديد بس.");
+    setMsg("bpMsg","good","اتبعت "+L.length+" عمود ("+np+" صفحة) للطباعة: "+L.join("، ")+" — واتعلّموا «تم الطباعة». الدفعة الجاية هتطبع الجديد بس.");
   }catch(e){ setMsg("bpMsg","bad","مقدرتش أجهز الطباعة: "+errText(e)) }
   btn.disabled=false; bpRender() };
 $("btnFinalX").onclick=function(){
@@ -1066,7 +1075,7 @@ function edLockBar(){
     $("unlkBtn").onclick=async function(){ var pin=$("unlkPin").value.trim(); if(!pin) return; this.disabled=true;
       try{ await call("unlockColEdits",S.tok,ED.col,pin,S.name); c.lock=""; setMsg("edMsg","good","التعديل اتفتح للعمود "+ED.col+"."); edLoad(); renderCols() }
       catch(err){ this.disabled=false; setMsg("edMsg","bad",errText(err)) } } }
-  else { $("edLock").innerHTML=ED.rows.length?'<div class="row"><button class="btn" id="lockBtn" type="button">حفظ نهائي وقفل التعديلات</button><span class="hint">بعد القفل العمود بيتعلّم «تم التعديل»، والتعديل تاني محتاج باسورد الإدارة.</span></div>':"";
+  else { $("edLock").innerHTML=ED.rows.length?'<div class="row"><button class="btn" id="lockBtn" type="button">حفظ نهائي وقفل وطباعة 🖨</button><span class="hint">بعد القفل العمود بيتعلّم «تم التعديل» وشاشة الطباعة بتفتح على طول بالعمود بعد التعديل. التعديل تاني محتاج باسورد الإدارة.</span></div>':"";
     if($("lockBtn")) $("lockBtn").onclick=edFinal } }
 async function edFinal(){
   var btn=$("lockBtn"), d=edDirtyRows();
@@ -1075,7 +1084,8 @@ async function edFinal(){
   if(S.queue.some(function(x){return x.col===ED.col})){ await flushQueue() }
   btn.disabled=true;
   try{ var v=await call("lockColEdits",S.tok,ED.col,S.name); var c=S.cols[ED.col]||(S.cols[ED.col]={col:ED.col,status:"",holder:"",flags:["","",""]}); if(!c.flags) c.flags=["","",""]; c.flags[2]=v; c.lock=v;
-    setMsg("edMsg","good","اتحفظ نهائي واتقفلت تعديلات العمود "+ED.col+"، واتعلّم «تم التعديل»."); edLoad(); renderCols() }
+    var col=ED.col; setMsg("edMsg","good","اتحفظ نهائي واتقفلت تعديلات العمود "+col+"، واتعلّم «تم التعديل». بيجهز الطباعة…"); edLoad(); renderCols();
+    try{ await printCols([col],"edMsg"); setMsg("edMsg","good","اتحفظ نهائي واتقفل العمود "+col+" واتبعت للطباعة.") }catch(pe){ setMsg("edMsg","warn","اتحفظ واتقفل العمود "+col+"، بس الطباعة ما اشتغلتش — اطبعه من تبويب الأعمدة.") } }
   catch(err){ btn.disabled=false; setMsg("edMsg","bad",errText(err)) } }
 /* change the item of a line */
 var CHG={e:null,tr:null};
